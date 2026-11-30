@@ -155,6 +155,7 @@ const ROUTES = [
       { path: "/app", element: <ActiveMachineList /> },
       { path: "/app/active-machines", element: <ActiveMachineList /> },
       { path: "/app/add-machine", element: <AddMachinePage /> },
+      { path: "/app/update-machine", element: <UpdateMachinePage /> },
       { path: "/app/report", element: <AddReportPage /> },
       { path: "/app/reports", element: <ReportsPage /> },
       { path: "/app/overview", element: <OverviewPage /> },

@@ -18,6 +18,7 @@ type MachineOption = {
 export default function MachineUpdateForm() {
   const [machines, setMachines] = useState<MachineOption[]>([]);
   const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [selectedId, setSelectedId] = useState("");
@@ -27,12 +28,15 @@ export default function MachineUpdateForm() {
 
   const loadMachines = async () => {
     setLoadingList(true);
+    setListError(false);
     try {
+      // the API answers 404 with no "machines" when there are none — treat that as an empty list
       const res = await fetchAllMachines();
       const list: MachineOption[] = Array.isArray(res) ? res : res?.machines ?? [];
       setMachines(list);
     } catch {
       setMachines([]);
+      setListError(true);
     } finally {
       setLoadingList(false);
     }
@@ -60,6 +64,12 @@ export default function MachineUpdateForm() {
       toast({ title: "Invalid name", description: "Name must be at least 2 characters.", variant: "destructive" });
       return;
     }
+    for (const [label, value] of [["Max power consumption", maxPower], ["Downtime threshold", downtimeThreshold]]) {
+      if (value !== "" && !(Number.isFinite(Number(value)) && Number(value) >= 0)) {
+        toast({ title: `Invalid ${label.toLowerCase()}`, description: `${label} must be a number of 0 or more.`, variant: "destructive" });
+        return;
+      }
+    }
 
     try {
       setSaving(true);
@@ -79,7 +89,8 @@ export default function MachineUpdateForm() {
       await loadMachines();
     } catch (err) {
       console.error("Update error:", err);
-      toast({ title: "Error", description: "Something went wrong.", variant: "destructive" });
+      const description = err instanceof Error && err.message ? err.message : "Something went wrong.";
+      toast({ title: "Error", description, variant: "destructive" });
     } finally {
       setSaving(false);
     }
@@ -105,6 +116,11 @@ export default function MachineUpdateForm() {
             </option>
           ))}
         </select>
+        {!loadingList && machines.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {listError ? "Could not load machines — please try again." : "No machines yet."}
+          </p>
+        )}
       </div>
 
       {/* Edit form — only once a machine is selected */}
@@ -123,6 +139,8 @@ export default function MachineUpdateForm() {
             <label className="text-sm font-medium">Max Power Consumption (kW)</label>
             <Input
               type="number"
+              min="0"
+              step="any"
               placeholder="Enter max power consumption"
               value={maxPower}
               onChange={(e) => setMaxPower(e.target.value)}
@@ -133,6 +151,7 @@ export default function MachineUpdateForm() {
             <label className="text-sm font-medium">Downtime Threshold (kW)</label>
             <Input
               type="number"
+              min="0"
               step="0.01"
               placeholder="e.g. 0.1"
               value={downtimeThreshold}
