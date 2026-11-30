@@ -17,7 +17,7 @@ import {
   downtimeColor,
   formatDuration,
   DowntimeRecord,
-  REASON_LABEL,
+  statusLabel,
   UNREPORTED_COLOR,
 } from "@/lib/api/downtimeRecordsApi";
 
@@ -229,7 +229,7 @@ export default function InteractiveTimeline({
             Historical Timeline
           </p>
           <p className="text-xs text-gray-400 dark:text-zinc-600 mt-0.5">
-            Drag the selector below to zoom · click a downtime to report it
+            Drag the selector below to zoom · click a downtime to log the machine status
             {simulated && " · simulated power data"}
           </p>
         </div>
@@ -357,7 +357,7 @@ export default function InteractiveTimeline({
             Downtimes · {downtimes.length}
             {unreportedCount > 0 && (
               <span className="ml-2 normal-case tracking-normal font-semibold text-red-500">
-                {unreportedCount} not reported
+                {unreportedCount} status not logged
               </span>
             )}
           </p>
@@ -375,7 +375,7 @@ export default function InteractiveTimeline({
                   <span className="tabular-nums">{formatFull(start)}</span>
                   <span className="opacity-70 tabular-nums">· {formatDuration(downtimeEnd(r).getTime() - start)}</span>
                   <span className="font-semibold">
-                    · {r.reasonRecorded && r.reason ? REASON_LABEL[r.reason] : "Not reported"}
+                    · {r.reasonRecorded && r.reason ? statusLabel(r) : "Not logged"}
                   </span>
                 </button>
               );
@@ -398,11 +398,11 @@ export default function InteractiveTimeline({
           ))}
         <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-zinc-400">
           <span className="inline-block w-3 h-3 rounded-sm" style={{ backgroundColor: UNREPORTED_COLOR, opacity: 0.5 }} />
-          Downtime (not reported)
+          Downtime (status not logged)
         </span>
         <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-zinc-400">
           <span className="inline-block w-3 h-3 rounded-sm bg-gradient-to-r from-indigo-400 via-blue-400 to-amber-400 opacity-60" />
-          Downtime (reported — colour = reason)
+          Downtime (status logged — colour = status)
         </span>
         <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-zinc-400 ml-auto">
           <span className="inline-block w-5 h-0.5 rounded bg-indigo-500" />

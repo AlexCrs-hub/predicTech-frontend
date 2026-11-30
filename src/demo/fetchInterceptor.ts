@@ -92,10 +92,10 @@ export function installDemoFetch() {
       // PATCH /:id/reason
       if (r2 === "reason" && method === "PATCH") {
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
-        const updated = demoRecordDowntimeReason(r1, body.reason ?? "other", body.downtimeType ?? "unplanned");
+        const updated = demoRecordDowntimeReason(r1, body.reason ?? "other", body.downtimeType ?? "unplanned", body.comment);
         return updated
           ? ok(updated)
-          : ok({ _id: r1, reasonRecorded: true, reason: body.reason ?? "other", downtimeType: body.downtimeType ?? "unplanned" });
+          : ok({ _id: r1, reasonRecorded: true, reason: body.reason ?? "other", comment: body.comment ?? null, downtimeType: body.downtimeType ?? "unplanned" });
       }
       return ok([]);
     }

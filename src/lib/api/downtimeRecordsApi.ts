@@ -1,8 +1,14 @@
 import { API_URLS } from "../constants/ApiUrls";
 import type { ApiPeriod } from "./metricsApi";
 
+/**
+ * Machine status logged by the operator for a downtime period (stored as `reason`).
+ * "other" is a custom status described in `comment`. tool_change … micro_stop are
+ * no longer offered but kept so older records still display.
+ */
 export type DowntimeReason =
-  | "maintenance" | "tool_change" | "setup" | "material_wait"
+  | "loading" | "offloading" | "machine_active" | "maintenance" | "machine_idle"
+  | "tool_change" | "setup" | "material_wait"
   | "breakdown" | "fault" | "micro_stop" | "other";
 
 export type DowntimeType = "planned" | "unplanned";
@@ -14,6 +20,8 @@ export type DowntimeRecord = {
   resolvedAt: string | null;
   downtimeType: DowntimeType | null;
   reason: DowntimeReason | null;
+  /** Operator's own description; always set when reason is "other" */
+  comment?: string | null;
   reasonRecorded: boolean;
   /** Set by the reportable/timeline endpoints: open records end at the machine's last-seen time */
   effectiveEnd?: string;
@@ -62,11 +70,12 @@ export async function recordDowntimeReason(
   id: string,
   reason: DowntimeReason,
   downtimeType: DowntimeType,
+  comment?: string,
 ): Promise<DowntimeRecord> {
   return apiFetch(`${BASE}/${id}/reason`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ reason, downtimeType }),
+    body: JSON.stringify({ reason, downtimeType, comment: comment?.trim() || undefined }),
   });
 }
 
@@ -96,6 +105,10 @@ export async function fetchDowntimeStats(machineId: string, period: ApiPeriod): 
 
 // Human-readable labels for API enum values
 export const REASON_LABEL: Record<DowntimeReason, string> = {
+  loading:       "Loading",
+  offloading:    "Offloading",
+  machine_active: "Machine Active",
+  machine_idle:  "Machine Idle",
   maintenance:   "Maintenance",
   tool_change:   "Tool Change",
   setup:         "Setup",
@@ -107,6 +120,10 @@ export const REASON_LABEL: Record<DowntimeReason, string> = {
 };
 
 export const REASON_COLOR: Record<DowntimeReason, string> = {
+  loading:       "#0ea5e9",
+  offloading:    "#06b6d4",
+  machine_active: "#16a34a",
+  machine_idle:  "#a855f7",
   maintenance:   "#6366f1",
   tool_change:   "#ef4444",
   setup:         "#60a5fa",
@@ -117,10 +134,30 @@ export const REASON_COLOR: Record<DowntimeReason, string> = {
   other:         "#6b7280",
 };
 
-export const ALL_REASONS: DowntimeReason[] = [
-  "maintenance", "tool_change", "setup", "material_wait",
-  "breakdown", "fault", "micro_stop", "other",
+/** Default machine statuses offered to the operator ("other" + comment is added by the picker) */
+export const STATUS_OPTIONS: DowntimeReason[] = [
+  "loading", "offloading", "machine_active", "maintenance", "machine_idle",
 ];
+
+export const COMMENT_MAX_LENGTH = 500;
+
+/** Machine status being filled in by the operator */
+export type StatusDraft = { reason: DowntimeReason | ""; comment: string };
+
+export const EMPTY_STATUS: StatusDraft = { reason: "", comment: "" };
+
+/** A status can be saved once one is picked; a custom status ("other") needs a comment */
+export function isStatusValid(d: StatusDraft): boolean {
+  if (!d.reason) return false;
+  return d.reason !== "other" || d.comment.trim().length > 0;
+}
+
+/** Display text for a logged status: the operator's own text for a custom status */
+export function statusLabel(r: Pick<DowntimeRecord, "reason" | "comment">): string {
+  if (!r.reason) return "";
+  if (r.reason === "other" && r.comment) return r.comment;
+  return REASON_LABEL[r.reason];
+}
 
 /** Downtime that still needs a reason */
 export const UNREPORTED_COLOR = "#ef4444";

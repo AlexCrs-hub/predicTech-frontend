@@ -77,12 +77,12 @@ export default function ThresholdBreachModal({ alert, onClose, downtimeCount, on
                 {downtimeCount === null
                   ? "Checking downtime…"
                   : downtimeCount > 0
-                    ? `Report downtime (${downtimeCount})`
-                    : "Report downtime"}
+                    ? `Log machine status (${downtimeCount})`
+                    : "Log machine status"}
               </Button>
               {downtimeCount === 0 && (
                 <p className="text-xs text-gray-500 dark:text-zinc-400">
-                  Downtime can be reported once it has lasted at least 5 minutes.
+                  Machine status can be logged once the downtime it has lasted at least 5 minutes.
                 </p>
               )}
             </div>

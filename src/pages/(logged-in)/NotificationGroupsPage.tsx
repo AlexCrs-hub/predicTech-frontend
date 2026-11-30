@@ -180,7 +180,7 @@ export default function NotificationGroupsPage() {
       </div>
 
       <p className="text-xs text-gray-400 dark:text-zinc-500">
-        Phone numbers must include country code, e.g. <code className="font-mono">+48123456789</code>. Notifications stop automatically when an operator logs a downtime reason.
+        Phone numbers must include country code, e.g. <code className="font-mono">+48123456789</code>. Notifications stop automatically when an operator logs the machine status.
       </p>
     </div>
   );

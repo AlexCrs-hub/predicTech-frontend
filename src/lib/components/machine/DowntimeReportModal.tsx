@@ -6,12 +6,12 @@ import {
   DowntimeRecord,
   DowntimeReason,
   DowntimeType,
-  REASON_LABEL,
-  REASON_COLOR,
-  ALL_REASONS,
+  StatusDraft,
+  isStatusValid,
 } from "@/lib/api/downtimeRecordsApi";
+import MachineStatusPicker from "./MachineStatusPicker";
 
-type Draft = { reason: DowntimeReason | ""; type: DowntimeType };
+type Draft = StatusDraft & { type: DowntimeType };
 
 function isToday(d: Date) {
   const now = new Date();
@@ -29,7 +29,7 @@ function fmtDateTime(d: Date) {
 }
 
 /**
- * Report one or more downtimes of a single machine. Each downtime gets its own tab,
+ * Log the machine status for one or more downtimes of a single machine. Each downtime gets its own tab,
  * ordered chronologically (earliest first).
  */
 export default function DowntimeReportModal({
@@ -59,8 +59,8 @@ export default function DowntimeReportModal({
       sorted.map((r) => [
         r._id,
         r.reasonRecorded && r.reason
-          ? { reason: r.reason, type: r.downtimeType ?? "unplanned" }
-          : { reason: "", type: "unplanned" },
+          ? { reason: r.reason, comment: r.comment ?? "", type: r.downtimeType ?? "unplanned" }
+          : { reason: "", comment: "", type: "unplanned" },
       ]),
     ),
   );
@@ -96,11 +96,11 @@ export default function DowntimeReportModal({
   };
 
   const save = async () => {
-    if (!draft.reason) return;
+    if (!isStatusValid(draft)) return;
     setSaving(true);
     setError("");
     try {
-      const updated = await recordDowntimeReason(record._id, draft.reason, draft.type);
+      const updated = await recordDowntimeReason(record._id, draft.reason as DowntimeReason, draft.type, draft.comment);
       const savedNow = new Set(saved).add(record._id);
       setSaved(savedNow);
       onSaved?.({ ...record, ...updated });
@@ -129,12 +129,12 @@ export default function DowntimeReportModal({
         {/* header */}
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-red-500">Report downtime</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-red-500">Log machine status</p>
             <h2 className="text-lg font-bold text-gray-900 dark:text-zinc-50">{machineName}</h2>
             <p className="text-xs text-gray-500 dark:text-zinc-400 mt-0.5">
               {sorted.length === 1
                 ? "1 downtime"
-                : `${sorted.length} downtimes · ${remaining} left to report`}
+                : `${sorted.length} downtimes · ${remaining} left to log`}
             </p>
           </div>
           <button
@@ -209,25 +209,10 @@ export default function DowntimeReportModal({
           </div>
         </div>
 
-        {/* reason */}
+        {/* machine status */}
         <div className="flex flex-col gap-2">
-          <p className="text-sm font-semibold text-gray-800 dark:text-zinc-200">Reason</p>
-          <div className="flex flex-wrap gap-2">
-            {ALL_REASONS.map((r) => (
-              <button
-                key={r}
-                onClick={() => setDraft({ reason: r })}
-                className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 dark:border-zinc-700 hover:border-blue-400 transition-colors"
-                style={
-                  draft.reason === r
-                    ? { backgroundColor: `${REASON_COLOR[r]}20`, borderColor: REASON_COLOR[r], color: REASON_COLOR[r], fontWeight: 600 }
-                    : undefined
-                }
-              >
-                <span className={draft.reason === r ? "" : "text-gray-600 dark:text-zinc-300"}>{REASON_LABEL[r]}</span>
-              </button>
-            ))}
-          </div>
+          <p className="text-sm font-semibold text-gray-800 dark:text-zinc-200">Machine status</p>
+          <MachineStatusPicker value={draft} onChange={(s) => setDraft(s)} />
         </div>
 
         {error && <p className="text-xs text-red-500">{error}</p>}
@@ -241,7 +226,7 @@ export default function DowntimeReportModal({
             Close
           </button>
           <button
-            disabled={!draft.reason || saving}
+            disabled={!isStatusValid(draft) || saving}
             onClick={save}
             className="mt-3 text-sm px-4 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >

@@ -206,12 +206,13 @@ type DemoDowntimeRecord = {
   resolvedAt: string | null;
   downtimeType: "planned" | "unplanned";
   reason: DowntimeReason;
+  comment: string | null;
   reasonRecorded: boolean;
 };
 
 // Machines with downtime still waiting for a reason (so the button is enabled)
 const DEMO_PENDING_MACHINES = new Set(["dm-cnc-002", "dm-weld-004"]);
-const DEMO_REASON_CYCLE: DowntimeReason[] = ["tool_change", "setup", "material_wait", "maintenance"];
+const DEMO_REASON_CYCLE: DowntimeReason[] = ["loading", "machine_idle", "offloading", "maintenance", "machine_active"];
 
 let demoDowntimeStore: DemoDowntimeRecord[] | null = null;
 
@@ -235,6 +236,7 @@ function downtimeStore(): DemoDowntimeRecord[] {
         resolvedAt: new Date(start + s.durMin * 60_000).toISOString(),
         downtimeType: si === 1 ? "planned" : "unplanned",
         reason: pending ? "other" : DEMO_REASON_CYCLE[(mi + si) % DEMO_REASON_CYCLE.length],
+        comment: null,
         reasonRecorded: !pending,
       } satisfies DemoDowntimeRecord;
     });
@@ -270,10 +272,11 @@ export function demoDowntimeTimeline(machineId: string, hours: number) {
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }
 
-export function demoRecordDowntimeReason(id: string, reason: DowntimeReason, downtimeType: "planned" | "unplanned") {
+export function demoRecordDowntimeReason(id: string, reason: DowntimeReason, downtimeType: "planned" | "unplanned", comment?: string) {
   const r = downtimeStore().find((x) => x._id === id);
   if (!r) return null;
   r.reason = reason;
+  r.comment = comment?.trim() || null;
   r.downtimeType = downtimeType ?? "unplanned";
   r.reasonRecorded = true;
   return withDuration(r);
@@ -281,7 +284,7 @@ export function demoRecordDowntimeReason(id: string, reason: DowntimeReason, dow
 
 // Historic share of downtime time per reason, used on top of the in-memory records
 const DEMO_BASE_SHARE: Partial<Record<DowntimeReason, number>> = {
-  tool_change: 0.34, material_wait: 0.22, micro_stop: 0.14, setup: 0.12, maintenance: 0.1, other: 0.08,
+  loading: 0.16, offloading: 0.14, machine_idle: 0.24, micro_stop: 0.14, maintenance: 0.14, machine_active: 0.1, other: 0.08,
 };
 
 export function demoDowntimeBreakdown(period: ApiPeriod, machineId?: string) {
