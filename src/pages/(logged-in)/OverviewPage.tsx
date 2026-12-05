@@ -111,7 +111,7 @@ function toDowntimeCauses(b: DowntimeBreakdown | null): DowntimeCause[] {
   if (!b || b.totalMs <= 0) return [];
   const rows = [
     ...b.reasons.map((r) => ({ key: r.reason as string, name: REASON_LABEL[r.reason], ms: r.ms, count: r.count, color: REASON_COLOR[r.reason] })),
-    { key: "unreported", name: "Not reported", ms: b.unreported.ms, count: b.unreported.count, color: UNREPORTED_COLOR },
+    { key: "unreported", name: "Status not logged", ms: b.unreported.ms, count: b.unreported.count, color: UNREPORTED_COLOR },
   ];
   return rows
     .filter((r) => r.ms > 0)
@@ -414,7 +414,7 @@ export default function OverviewPage() {
     const unreported = downtimeCauses.find((c) => c.key === "unreported");
     const sorted = downtimeCauses.filter((c) => c.key !== "unreported");
     if (unreported && unreported.pct > 15)
-      ins.push({ text: `${unreported.pct}% of downtime (${unreported.count} stop${unreported.count !== 1 ? "s" : ""}) is not reported yet — use "Report downtime" on the machine cards`, type: "warning" });
+      ins.push({ text: `${unreported.pct}% of downtime (${unreported.count} stop${unreported.count !== 1 ? "s" : ""}) has no machine status yet — use "Log machine status" on the machine cards`, type: "warning" });
     if (sorted.length === 0) return ins;
     const top = sorted[0];
     if (top.pct > 35)

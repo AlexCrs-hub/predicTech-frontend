@@ -17,7 +17,7 @@ const VARIANT_CLASS = {
 } as const;
 
 /**
- * "Report downtime" button — greyed out until the machine has unreported downtime.
+ * "Log machine status" button — greyed out until the machine has unreported downtime.
  * Opens the tabbed report modal with all of the machine's pending downtimes.
  */
 export default function ReportDowntimeButton({
@@ -62,12 +62,12 @@ export default function ReportDowntimeButton({
         type="button"
         disabled={!enabled || loading}
         onClick={open}
-        title={enabled ? `${count} downtime${count !== 1 ? "s" : ""} to report` : "No downtime to report"}
+        title={enabled ? `${count} downtime${count !== 1 ? "s" : ""} to log status for` : "No downtime to log"}
         className={`${cls.base} ${enabled ? cls.enabled : cls.disabled} ${loading ? "opacity-60" : ""}`}
       >
         {loading ? "…" : (
           <>
-            Report downtime
+            Log machine status
             {enabled && (
               <span className="min-w-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] leading-[16px] tabular-nums">
                 {count}

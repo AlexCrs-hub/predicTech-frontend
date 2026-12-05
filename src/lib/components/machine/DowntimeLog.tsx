@@ -7,10 +7,13 @@ import {
   DowntimeRecord,
   DowntimeReason,
   DowntimeType,
-  REASON_LABEL,
   REASON_COLOR,
-  ALL_REASONS,
+  statusLabel,
+  StatusDraft,
+  EMPTY_STATUS,
+  isStatusValid,
 } from "@/lib/api/downtimeRecordsApi";
+import MachineStatusPicker from "./MachineStatusPicker";
 
 // ── entry row ─────────────────────────────────────────────────────────────────
 
@@ -21,16 +24,16 @@ function EntryRow({
   record: DowntimeRecord;
   onResolved: () => void;
 }) {
-  const [reason, setReason]   = useState<DowntimeReason | "">("");
+  const [status, setStatus]   = useState<StatusDraft>(EMPTY_STATUS);
   const [type, setType]       = useState<DowntimeType>("unplanned");
   const [saving, setSaving]   = useState(false);
   const [open, setOpen]       = useState(!record.reasonRecorded);
 
   const submit = async () => {
-    if (!reason) return;
+    if (!isStatusValid(status)) return;
     setSaving(true);
     try {
-      await recordDowntimeReason(record._id, reason as DowntimeReason, type);
+      await recordDowntimeReason(record._id, status.reason as DowntimeReason, type, status.comment);
       onResolved();
     } catch {
       setSaving(false);
@@ -47,14 +50,15 @@ function EntryRow({
         <div className="flex items-center gap-2 min-w-0">
           {record.reasonRecorded && record.reason ? (
             <span
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full truncate"
               style={{ backgroundColor: `${REASON_COLOR[record.reason]}20`, color: REASON_COLOR[record.reason] }}
+              title={record.comment ?? undefined}
             >
-              {REASON_LABEL[record.reason]}
+              {statusLabel(record)}
             </span>
           ) : (
             <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
-              Needs reason
+              Needs status
             </span>
           )}
           <span className="text-[10px] text-gray-400 dark:text-zinc-500">
@@ -77,23 +81,10 @@ function EntryRow({
         </div>
       </div>
 
-      {/* reason form */}
+      {/* status form */}
       {open && !record.reasonRecorded && (
         <div className="flex flex-col gap-2 pt-1 border-t border-gray-200 dark:border-zinc-700">
-          <div className="flex flex-wrap gap-1">
-            {ALL_REASONS.map((r) => (
-              <button
-                key={r}
-                onClick={() => setReason(r)}
-                className="text-[10px] px-2 py-0.5 rounded-full border transition-colors"
-                style={reason === r
-                  ? { backgroundColor: `${REASON_COLOR[r]}20`, borderColor: REASON_COLOR[r], color: REASON_COLOR[r] }
-                  : { borderColor: "#d1d5db", color: "#6b7280" }}
-              >
-                {REASON_LABEL[r]}
-              </button>
-            ))}
-          </div>
+          <MachineStatusPicker value={status} onChange={setStatus} compact />
           <div className="flex gap-1.5 items-center">
             <div className="flex rounded-md border border-gray-200 dark:border-zinc-700 overflow-hidden text-[10px]">
               {(["planned", "unplanned"] as DowntimeType[]).map((t) => (
@@ -111,7 +102,7 @@ function EntryRow({
               ))}
             </div>
             <button
-              disabled={!reason || saving}
+              disabled={!isStatusValid(status) || saving}
               onClick={submit}
               className="flex-1 text-[10px] font-semibold py-1 rounded-md bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
@@ -135,7 +126,7 @@ export default function DowntimeLog({
   machineId: string;
   refreshKey?: number;
   periodHours?: number;
-  /** called after a reason is saved; the parent is expected to bump refreshKey */
+  /** called after a status is saved; the parent is expected to bump refreshKey */
   onReported?: () => void;
 }) {
   const [records, setRecords] = useState<DowntimeRecord[]>([]);

@@ -33,7 +33,7 @@ import {
   fetchDowntimeBreakdown, fetchReportableDowntime, fetchDowntimeTimeline,
   downtimeColor, downtimeEnd, formatDuration,
   DowntimeBreakdown, DowntimeRecord,
-  REASON_LABEL, REASON_COLOR, UNREPORTED_COLOR,
+  REASON_LABEL, REASON_COLOR, UNREPORTED_COLOR, statusLabel as downtimeStatusLabel,
 } from "@/lib/api/downtimeRecordsApi";
 
 const ENERGY_RATE = 0.15; // €/kWh
@@ -470,7 +470,7 @@ export default function MachinePage() {
           count: r.count,
         })),
         ...(dtBreakdown.unreported.ms > 0
-          ? [{ key: "unreported", label: "Not reported", color: UNREPORTED_COLOR, ms: dtBreakdown.unreported.ms, count: dtBreakdown.unreported.count }]
+          ? [{ key: "unreported", label: "Status not logged", color: UNREPORTED_COLOR, ms: dtBreakdown.unreported.ms, count: dtBreakdown.unreported.count }]
           : []),
       ]
         .filter((c) => c.ms > 0)
@@ -671,7 +671,7 @@ export default function MachinePage() {
                   <div
                     key={seg.record._id}
                     style={{ flexBasis: `${seg.pct}%`, backgroundColor: downtimeColor(seg.record) }}
-                    title={`${seg.record.reasonRecorded && seg.record.reason ? REASON_LABEL[seg.record.reason] : "Downtime — not reported"} ${hhmm(seg.start)}–${seg.record.resolvedAt ? hhmm(seg.end) : "now"} (${formatDuration(seg.end.getTime() - seg.start.getTime())}) — click to ${seg.record.reasonRecorded ? "edit" : "report"}`}
+                    title={`${seg.record.reasonRecorded && seg.record.reason ? downtimeStatusLabel(seg.record) : "Downtime — status not logged"} ${hhmm(seg.start)}–${seg.record.resolvedAt ? hhmm(seg.end) : "now"} (${formatDuration(seg.end.getTime() - seg.start.getTime())}) — click to ${seg.record.reasonRecorded ? "edit" : "log"} machine status`}
                     onClick={() => openDowntimeReport(seg.record, shiftDowntimes)}
                     className="min-w-[3px] cursor-pointer hover:brightness-110 transition-all"
                   />
@@ -683,14 +683,14 @@ export default function MachinePage() {
             <p className="text-[10px] text-gray-400 dark:text-zinc-600 mt-1.5">
               {shiftDowntimes.length === 0
                 ? "No downtime this shift."
-                : "Downtime segments are clickable — report or edit the reason."}
+                : "Downtime segments are clickable — log or edit the machine status."}
             </p>
 
             <div className="flex items-center justify-between mt-2 gap-3">
               <div className="flex items-center gap-x-4 gap-y-1 flex-wrap">
                 {[
                   { label: "Running", color: "#22c55e" },
-                  { label: "Not reported", color: UNREPORTED_COLOR },
+                  { label: "Status not logged", color: UNREPORTED_COLOR },
                   ...shiftReasons.map((r) => ({ label: REASON_LABEL[r], color: REASON_COLOR[r] })),
                 ].map(({ label, color }) => (
                   <span
