@@ -1,9 +1,12 @@
 import { API_URLS } from "../constants/ApiUrls";
 
-/** Machine status an operator logs with one click; "maintenance" also opens a ticket */
-export type ActiveMachineStatus = "loading" | "offloading" | "cutting" | "waiting_for_blocks" | "idle" | "maintenance";
+/**
+ * Machine status an operator logs with one click; "maintenance" also opens a ticket,
+ * "other" is described by the operator in `comment`
+ */
+export type ActiveMachineStatus = "loading" | "offloading" | "cutting" | "waiting_for_blocks" | "idle" | "maintenance" | "other";
 /** Statuses from the first version, only shown for events that were logged with them */
-type LegacyMachineStatus = "machine_active" | "machine_idle" | "other";
+type LegacyMachineStatus = "machine_active" | "machine_idle";
 export type MachineStatus = ActiveMachineStatus | LegacyMachineStatus;
 
 /** A machine status logged at a point in time (no duration) */
@@ -16,7 +19,7 @@ export type MachineStatusEvent = {
 };
 
 export const MACHINE_STATUS_OPTIONS: ActiveMachineStatus[] = [
-  "loading", "offloading", "cutting", "waiting_for_blocks", "idle", "maintenance",
+  "loading", "offloading", "cutting", "waiting_for_blocks", "idle", "maintenance", "other",
 ];
 
 const STATUS_LABEL: Record<MachineStatus, string> = {
@@ -40,7 +43,7 @@ const STATUS_COLOR: Record<MachineStatus, string> = {
   maintenance: "#ef4444",
   machine_active: "#16a34a",
   machine_idle: "#94a3b8",
-  other: "#6b7280",
+  other: "#64748b",
 };
 
 export const machineStatusColor = (s: MachineStatus): string => STATUS_COLOR[s] ?? "#6b7280";

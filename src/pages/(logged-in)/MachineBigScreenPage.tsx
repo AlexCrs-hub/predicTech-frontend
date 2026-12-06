@@ -194,8 +194,8 @@ export default function MachineBigScreenPage() {
     return () => clearInterval(id);
   }, [loadMetrics, loadEvents]);
 
-  // Maintenance also creates a ticket (see useMachineStatusLogger)
-  const { saving, log: logStatus } = useMachineStatusLogger({
+  // Maintenance also creates a ticket, Other asks for a description (see useMachineStatusLogger)
+  const { saving, pick, otherModal } = useMachineStatusLogger({
     machineId,
     machineName: machine?.name ?? machineId,
     livePowerKw: livePower,
@@ -280,7 +280,7 @@ export default function MachineBigScreenPage() {
                 key={s}
                 type="button"
                 disabled={saving !== null}
-                onClick={() => logStatus(s)}
+                onClick={() => pick(s)}
                 className="flex items-center justify-between gap-3 h-12 px-4 rounded-xl border border-gray-200 bg-white text-[15px] font-medium text-left transition-all select-none [-webkit-tap-highlight-color:transparent] active:scale-[0.97] active:bg-gray-100 [@media(hover:hover)]:hover:bg-gray-50 [@media(hover:hover)]:hover:border-gray-300 dark:border-[#2a3446] dark:bg-[#1a2232] dark:active:bg-[#253048] dark:[@media(hover:hover)]:hover:bg-[#202a3d] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {saving === s ? "Logging…" : machineStatusLabel({ status: s, comment: null })}
@@ -374,6 +374,7 @@ export default function MachineBigScreenPage() {
           </div>
         </Panel>
       </div>
+      {otherModal}
     </div>
   );
 }
