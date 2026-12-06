@@ -20,6 +20,7 @@ import DowntimeLog from "@/lib/components/machine/DowntimeLog";
 import DowntimeReportModal from "@/lib/components/machine/DowntimeReportModal";
 import MachineStatusButtons from "@/lib/components/machine/MachineStatusButtons";
 import MachineStatusTable from "@/lib/components/machine/MachineStatusTable";
+import ProductionTimeline from "@/lib/components/machine/ProductionTimeline";
 import MachineSensors from "@/lib/components/machine/MachineSensors";
 import { getMachineUtilization } from "@/lib/utils/machineSimulation";
 import { downloadCsv } from "@/lib/utils/exportCsv";
@@ -37,7 +38,7 @@ import {
   REASON_LABEL, REASON_COLOR, UNREPORTED_COLOR,
 } from "@/lib/api/downtimeRecordsApi";
 import {
-  fetchMachineStatusEvents, machineStatusColor, machineStatusLabel,
+  fetchMachineStatusEvents,
   MachineStatusEvent,
 } from "@/lib/api/machineStatusEventsApi";
 
@@ -58,10 +59,6 @@ function getShiftStart(now = new Date()) {
   d.setHours(SHIFT_START_HOUR, 0, 0, 0);
   if (d > now) d.setDate(d.getDate() - 1);
   return d;
-}
-
-function hhmm(d: Date) {
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 type ShiftSegment =
@@ -480,13 +477,6 @@ export default function MachinePage() {
 
   const shiftStart    = getShiftStart(now);
   const shiftSegments = buildShiftSegments(shiftDowntimes, shiftStart, now);
-  const shiftSpanMs   = now.getTime() - shiftStart.getTime();
-  // status marks on the production timeline (current shift only)
-  const shiftMarks = statusEvents
-    .map((e) => ({ event: e, t: new Date(e.timestamp).getTime() }))
-    .filter(({ t }) => shiftSpanMs > 0 && t >= shiftStart.getTime())
-    .map(({ event, t }) => ({ event, pct: Math.min(100, ((t - shiftStart.getTime()) / shiftSpanMs) * 100) }));
-  const shiftMarkStatuses = [...new Set(shiftMarks.map((m) => m.event.status))];
 
   const cycleTimeS = metrics.cuttingHours != null && metrics.cycles != null && metrics.cycles > 0
     ? +((metrics.cuttingHours * 3600) / metrics.cycles).toFixed(1)
@@ -686,73 +676,18 @@ export default function MachinePage() {
           <Card>
             <Label>Production Timeline</Label>
             <MachineStatusButtons machineId={machineId} onLogged={handleStatusLogged} />
-            <div className="relative">
-            <div className="flex h-7 rounded-lg overflow-hidden gap-px bg-gray-100 dark:bg-zinc-800">
-              {shiftSegments.map((seg, i) =>
-                seg.kind === "running" ? (
-                  <div
-                    key={i}
-                    style={{ flexBasis: `${seg.pct}%`, backgroundColor: "#22c55e" }}
-                    title={`Running: ${hhmm(seg.start)}–${hhmm(seg.end)}`}
-                  />
-                ) : (
-                  <div
-                    key={seg.record._id}
-                    style={{ flexBasis: `${seg.pct}%`, backgroundColor: UNREPORTED_COLOR }}
-                    title={`Downtime ${hhmm(seg.start)}–${seg.record.resolvedAt ? hhmm(seg.end) : "now"} (${formatDuration(seg.end.getTime() - seg.start.getTime())})`}
-                    className="min-w-[3px]"
-                  />
-                ),
-              )}
-            </div>
-            {/* logged machine statuses as marks */}
-            {shiftMarks.map(({ event, pct }) => (
-              <div
-                key={event._id}
-                title={`${machineStatusLabel(event)} — ${hhmm(new Date(event.timestamp))}`}
-                className="absolute -top-1 -bottom-1 w-1 -translate-x-1/2 rounded-full ring-2 ring-white dark:ring-zinc-900 cursor-default"
-                style={{ left: `${pct}%`, backgroundColor: machineStatusColor(event.status) }}
-              />
-            ))}
-            </div>
-
-            {/* hint below bar */}
-            <p className="text-[10px] text-gray-400 dark:text-zinc-600 mt-1.5">
-              {shiftMarks.length === 0
-                ? "Tap a status above to mark it on the timeline."
-                : shiftDowntimes.length === 0
-                ? "No downtime this shift."
-                : "Coloured marks show logged machine statuses."}
-            </p>
-
-            <div className="flex items-center justify-between mt-2 gap-3">
-              <div className="flex items-center gap-x-4 gap-y-1 flex-wrap">
-                {[
-                  { label: "Running", color: "#22c55e" },
-                  { label: "Downtime", color: UNREPORTED_COLOR },
-                  ...shiftMarkStatuses.map((s) => ({ label: REASON_LABEL[s], color: machineStatusColor(s) })),
-                ].map(({ label, color }) => (
-                  <span
-                    key={label}
-                    className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-zinc-400"
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: color }}
-                    />
-                    {label}
-                  </span>
-                ))}
-              </div>
-              <span className="text-xs text-gray-400 dark:text-zinc-500 shrink-0">
-                {hhmm(shiftStart)} – now
-              </span>
-            </div>
+            <ProductionTimeline
+              segments={shiftSegments}
+              events={statusEvents}
+              start={shiftStart}
+              now={now}
+            />
           </Card>
 
           {/* logged machine statuses */}
           <Card>
             <MachineStatusTable
+              machineName={machine?.name ?? machineId}
               events={statusEvents}
               periods={DT_PERIODS}
               period={statusPeriod}

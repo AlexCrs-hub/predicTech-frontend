@@ -1,15 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { fetchAllMachines } from "@/lib/api/machineApi";
 import MachineListElement from "@/lib/components/machineList/MachineListElement";
 import { Machine } from "@/lib/components/machineList/types";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { useNotifications, Report } from "@/context/NotificationContext";
-import { startWorkInterval, stopWorkInterval } from "@/lib/api/workIntervalApi";
 import { fetchUtilization, fetchCycles } from "@/lib/api/metricsApi";
 import { getMachineUtilization } from "@/lib/utils/machineSimulation";
-import { fetchReportableSummary } from "@/lib/api/downtimeRecordsApi";
-
-const DOWNTIME_POLL_MS = 60_000;
 
 type StateOverride = { state: Machine["currentState"]; since?: number };
 
@@ -18,12 +14,10 @@ export default function ActiveMachineList() {
   const [fetchStatus, setFetchStatus] = useState<
     "loading" | "ok" | "auth" | "empty" | "error"
   >("loading");
-  const [activeIntervals, setActiveIntervals] = useState<Set<string>>(new Set());
   const [machineMetrics, setMachineMetrics] = useState<
     Record<string, { utilization: number; cycles: number }>
   >({});
   const [overrides, setOverrides] = useState<Record<string, StateOverride>>({});
-  const [downtimeCounts, setDowntimeCounts] = useState<Record<string, number>>({});
 
   const prevWsRef   = useRef<Record<string, { state: string; health: string }>>({});
   const alertedRef  = useRef<Set<string>>(new Set());
@@ -76,19 +70,6 @@ export default function ActiveMachineList() {
       });
     });
   }, [machines]);
-
-  // ── unreported downtime per machine (drives the "Report downtime" buttons) ─────
-  const loadDowntimeCounts = useCallback(() => {
-    fetchReportableSummary()
-      .then((res) => setDowntimeCounts(res?.counts ?? {}))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    loadDowntimeCounts();
-    const id = setInterval(loadDowntimeCounts, DOWNTIME_POLL_MS);
-    return () => clearInterval(id);
-  }, [loadDowntimeCounts]);
 
   // ── automatic downtime detection via WebSocket state transitions ───────────────
   useEffect(() => {
@@ -143,20 +124,6 @@ export default function ActiveMachineList() {
     prevReportsRef.current = reports;
   }, [reports]);
 
-  // ── work interval handlers ─────────────────────────────────────────────────────
-  const handleStart = (id: string): Promise<boolean> =>
-    startWorkInterval(id)
-      .then((r) => { if (r !== null) setActiveIntervals((prev) => new Set(prev).add(id)); return r !== null; })
-      .catch(() => false);
-
-  const handleStop = (id: string): Promise<boolean> =>
-    stopWorkInterval(id)
-      .then((r) => {
-        if (r !== null) setActiveIntervals((prev) => { const s = new Set(prev); s.delete(id); return s; });
-        return r !== null;
-      })
-      .catch(() => false);
-
   const deriveState = (machine: Machine): Machine["currentState"] => {
     if (overrides[machine._id]) return overrides[machine._id].state;
     const ws = machineStates[machine._id];
@@ -193,13 +160,8 @@ export default function ActiveMachineList() {
           currentState={machine.currentState}
           liveKw={liveKw[machine._id] || 0}
           maxPowerConsumption={machine.maxPowerConsumption}
-          onStart={() => handleStart(machine._id)}
-          onStop={() => handleStop(machine._id)}
-          intervalActive={activeIntervals.has(machine._id)}
           utilizationPct={machineMetrics[machine._id]?.utilization}
           realCycles={machineMetrics[machine._id]?.cycles}
-          downtimeCount={downtimeCounts[machine._id] ?? 0}
-          onDowntimeReported={loadDowntimeCounts}
           maintenanceSince={
             overrides[machine._id]?.state === "in maintenance"
               ? overrides[machine._id].since

@@ -1,3 +1,4 @@
+import { downloadCsv } from "@/lib/utils/exportCsv";
 import {
   MachineStatusEvent,
   machineStatusColor,
@@ -21,6 +22,7 @@ function formatTimestamp(iso: string) {
  * the selected period scrolls.
  */
 export default function MachineStatusTable({
+  machineName,
   events,
   periods,
   period,
@@ -28,6 +30,7 @@ export default function MachineStatusTable({
   loading,
   error,
 }: {
+  machineName: string;
   events: MachineStatusEvent[];
   periods: readonly Period[];
   period: Period;
@@ -35,12 +38,36 @@ export default function MachineStatusTable({
   loading: boolean;
   error: boolean;
 }) {
+  const handleExport = () => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const stamp = (d: Date) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const rows: (string | number)[][] = [
+      ["Status type", "Timestamp"],
+      ...[...events]
+        .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+        .map((e) => [machineStatusLabel(e), stamp(new Date(e.timestamp))]),
+    ];
+    const today = stamp(new Date()).slice(0, 10);
+    downloadCsv(`${machineName.replace(/\s+/g, "_")}_status_log_${period.label.replace(/\s+/g, "")}_${today}.csv`, rows);
+  };
+
   return (
     <div>
       <div className="flex items-center justify-between mb-3 gap-3">
         <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 dark:text-zinc-500">
           Machine Status Log
         </p>
+        <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={events.length === 0}
+          title={`Export the statuses from the last ${period.label} as CSV`}
+          className="text-[10px] font-medium px-2.5 py-0.5 rounded-md border border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 hover:bg-gray-50 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          ↓ Export CSV
+        </button>
         <div className="flex rounded-md border border-gray-200 dark:border-zinc-700 overflow-hidden shrink-0">
           {periods.map((p) => (
             <button
@@ -55,6 +82,7 @@ export default function MachineStatusTable({
               {p.label}
             </button>
           ))}
+        </div>
         </div>
       </div>
 
