@@ -54,27 +54,20 @@ export function machineStatusLabel(e: Pick<MachineStatusEvent, "status" | "comme
 }
 
 /**
- * How many times each status was logged in the given events. Every current status
- * is listed (0 included); old statuses only when they occur.
+ * How many times each status was logged in the given events. Lists exactly the statuses
+ * an operator can log (0 included); events with old statuses are left out.
  */
 export function statusCountRows(events: MachineStatusEvent[]): { status: MachineStatus; count: number }[] {
   const counted = new Map<MachineStatus, number>();
   for (const e of events) counted.set(e.status, (counted.get(e.status) ?? 0) + 1);
-  const rows: { status: MachineStatus; count: number }[] = MACHINE_STATUS_OPTIONS.map((status) => ({
-    status,
-    count: counted.get(status) ?? 0,
-  }));
-  for (const [status, count] of counted) {
-    if (!(MACHINE_STATUS_OPTIONS as MachineStatus[]).includes(status)) rows.push({ status, count });
-  }
-  return rows;
+  return MACHINE_STATUS_OPTIONS.map((status) => ({ status, count: counted.get(status) ?? 0 }));
 }
 
 /**
  * Time spent in each status. Statuses are timestamps, so a status lasts until the next
  * one logged on the same machine; the latest one lasts until `nowMs`.
  * Takes the events of each machine separately and adds the machines up.
- * Every current status is listed (0 included); old statuses only when they occur.
+ * Lists exactly the statuses an operator can log (0 included); time in old statuses is left out.
  */
 export function statusTimeTotals(
   eventsPerMachine: MachineStatusEvent[][],
@@ -92,11 +85,7 @@ export function statusTimeTotals(
       totals.set(e.status, t);
     });
   }
-  const rows = MACHINE_STATUS_OPTIONS.map((status) => ({ status: status as MachineStatus, ...(totals.get(status) ?? { ms: 0, count: 0 }) }));
-  for (const [status, t] of totals) {
-    if (!(MACHINE_STATUS_OPTIONS as MachineStatus[]).includes(status)) rows.push({ status, ...t });
-  }
-  return rows;
+  return MACHINE_STATUS_OPTIONS.map((status) => ({ status: status as MachineStatus, ...(totals.get(status) ?? { ms: 0, count: 0 }) }));
 }
 
 const BASE = `${API_URLS.BACKEND_URL}/machine-status-events`;

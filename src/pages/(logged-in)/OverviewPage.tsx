@@ -68,8 +68,6 @@ function buildCostData(machines: Machine[], days: number): { date: string; cost:
 // Short x-axis labels for the time breakdown chart (the tooltip shows the full name)
 const SHORT_STATUS_LABEL: Record<string, string> = {
   "Waiting for blocks": "Waiting",
-  "Machine Active": "Active (old)",
-  "Machine Idle": "Idle (old)",
 };
 
 // ── Downtime causes (bar chart) ───────────────────────────────────────────────

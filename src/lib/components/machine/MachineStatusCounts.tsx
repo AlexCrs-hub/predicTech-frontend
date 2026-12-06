@@ -40,7 +40,7 @@ export default function MachineStatusCounts({
         ))}
       </div>
       <p className="text-xs text-gray-400 dark:text-zinc-500 text-right mt-3">
-        {events.length} logged in {periodLabel}
+        {rows.reduce((n, r) => n + r.count, 0)} logged in {periodLabel}
       </p>
     </div>
   );
