@@ -6,16 +6,15 @@ import { fetchCutting, fetchCycles } from "@/lib/api/metricsApi";
 import { fetchPowerTimeseries } from "@/lib/api/readingWindowApi";
 import {
   MACHINE_STATUS_OPTIONS,
-  MachineStatus,
   MachineStatusEvent,
   fetchMachineStatusEvents,
-  logMachineStatus,
   machineStatusColor,
   machineStatusLabel,
+  statusCountRows,
 } from "@/lib/api/machineStatusEventsApi";
 import ProductionTimeline from "@/lib/components/machine/ProductionTimeline";
 import { Machine } from "@/lib/components/machineList/types";
-import { toast } from "@/lib/hooks/use-toast";
+import { useMachineStatusLogger } from "@/lib/hooks/useMachineStatusLogger";
 
 const ENERGY_RATE = 0.15; // €/kWh — same rate as the machine page and overview
 const TIMELINE_WINDOW_HOURS = 2;
@@ -103,7 +102,6 @@ export default function MachineBigScreenPage() {
   const [cycleTimeS, setCycleTimeS] = useState<number | null>(null);
   const [energyKwh, setEnergyKwh] = useState<number | null>(null);
   const [events, setEvents] = useState<MachineStatusEvent[]>([]);
-  const [saving, setSaving] = useState<MachineStatus | null>(null);
   // the row just added by a tap is highlighted briefly in the log
   const [flashId, setFlashId] = useState<string | null>(null);
   const [history, setHistory] = useState<LivePoint[]>([]);
@@ -196,25 +194,18 @@ export default function MachineBigScreenPage() {
     return () => clearInterval(id);
   }, [loadMetrics, loadEvents]);
 
-  const logStatus = async (status: MachineStatus) => {
-    if (!machineId || saving) return;
-    setSaving(status);
-    try {
-      const event = await logMachineStatus(machineId, status);
+  // Maintenance also creates a ticket (see useMachineStatusLogger)
+  const { saving, log: logStatus } = useMachineStatusLogger({
+    machineId,
+    machineName: machine?.name ?? machineId,
+    livePowerKw: livePower,
+    thresholdKw: machine?.downtimeThreshold ?? 0,
+    onLogged: (event) => {
       setEvents((prev) => [event, ...prev.filter((e) => e._id !== event._id)]);
       setFlashId(event._id);
       setTimeout(() => setFlashId((id) => (id === event._id ? null : id)), 2500);
-      toast({ title: `${machineStatusLabel(event)} logged`, description: `At ${hhmm(new Date(event.timestamp))}.` });
-    } catch (err) {
-      toast({
-        title: "Could not log the status",
-        description: err instanceof Error ? err.message : "Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setSaving(null);
-    }
-  };
+    },
+  });
 
   // before the first live reading arrives, show the latest server value
   const shownValue = liveValue > 0 ? liveValue : history.length ? history[history.length - 1].v : 0;
@@ -340,6 +331,19 @@ export default function MachineBigScreenPage() {
           <div className="flex items-center justify-between">
             <PanelLabel>Status log</PanelLabel>
             <span className={`text-xs border border-gray-200 dark:border-[#2a3446] rounded-full px-3 py-0.5 ${muted}`}>Today · {todayEvents.length}</span>
+          </div>
+          {/* how often each status was logged today */}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {statusCountRows(todayEvents).map(({ status, count }) => (
+              <span
+                key={status}
+                className={`inline-flex items-center gap-1.5 rounded-full border border-gray-200 dark:border-[#2a3446] px-2.5 py-0.5 text-xs ${count ? "text-gray-700 dark:text-[#e6e9ef]" : muted}`}
+              >
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(status) }} />
+                {machineStatusLabel({ status, comment: null })}
+                <b className="tabular-nums font-semibold">{count}</b>
+              </span>
+            ))}
           </div>
           <div className="mt-3 min-h-0 overflow-y-auto">
             <table className="w-full text-[15px]">

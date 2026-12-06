@@ -20,6 +20,7 @@ import DowntimeLog from "@/lib/components/machine/DowntimeLog";
 import DowntimeReportModal from "@/lib/components/machine/DowntimeReportModal";
 import MachineStatusButtons from "@/lib/components/machine/MachineStatusButtons";
 import MachineStatusTable from "@/lib/components/machine/MachineStatusTable";
+import MachineStatusCounts from "@/lib/components/machine/MachineStatusCounts";
 import ProductionTimeline from "@/lib/components/machine/ProductionTimeline";
 import MachineSensors from "@/lib/components/machine/MachineSensors";
 import { getMachineUtilization } from "@/lib/utils/machineSimulation";
@@ -539,6 +540,12 @@ export default function MachinePage() {
       <div className="grid grid-cols-1 xl:grid-cols-[320px_1fr] gap-4 p-5">
         {/* left column */}
         <div className="flex flex-col gap-4">
+          {/* how often each status was logged, same period as the status log */}
+          <Card>
+            <Label>Status Counts · {statusPeriod.label}</Label>
+            <MachineStatusCounts events={statusEvents} periodLabel={statusPeriod.label} loading={statusLoading} />
+          </Card>
+
           <Card>
             <Label>Productive Cutting Time</Label>
             <CuttingGauge value={metrics.cuttingPct ?? 0} />
@@ -641,7 +648,13 @@ export default function MachinePage() {
           {/* production timeline — last TIMELINE_WINDOW_HOURS with logged machine statuses */}
           <Card>
             <Label>Production Timeline · last {TIMELINE_WINDOW_HOURS}h</Label>
-            <MachineStatusButtons machineId={machineId} onLogged={handleStatusLogged} />
+            <MachineStatusButtons
+              machineId={machineId}
+              machineName={machine?.name ?? machineId}
+              livePowerKw={livePower}
+              thresholdKw={machine?.downtimeThreshold ?? 0}
+              onLogged={handleStatusLogged}
+            />
             <ProductionTimeline
               events={statusEvents}
               start={shiftStart}

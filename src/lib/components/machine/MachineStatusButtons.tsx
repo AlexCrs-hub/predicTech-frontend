@@ -1,42 +1,26 @@
-import { useState } from "react";
-import { toast } from "@/lib/hooks/use-toast";
+import { useMachineStatusLogger } from "@/lib/hooks/useMachineStatusLogger";
 import {
   MACHINE_STATUS_OPTIONS,
-  MachineStatus,
   MachineStatusEvent,
-  logMachineStatus,
   machineStatusColor,
   machineStatusLabel,
 } from "@/lib/api/machineStatusEventsApi";
 
-/** One-click machine status buttons. Each click logs the status at the current time. */
+/** One-click machine status buttons. Each click logs the status at the current time; Maintenance also creates a ticket. */
 export default function MachineStatusButtons({
   machineId,
+  machineName,
+  livePowerKw,
+  thresholdKw,
   onLogged,
 }: {
   machineId: string;
+  machineName: string;
+  livePowerKw?: number;
+  thresholdKw?: number;
   onLogged: (event: MachineStatusEvent) => void;
 }) {
-  const [saving, setSaving] = useState<MachineStatus | null>(null);
-
-  const log = async (status: MachineStatus) => {
-    if (!machineId || saving) return;
-    setSaving(status);
-    try {
-      const event = await logMachineStatus(machineId, status);
-      onLogged(event);
-      const time = new Date(event.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      toast({ title: `${machineStatusLabel(event)} logged`, description: `Marked on the timeline at ${time}.` });
-    } catch (err) {
-      toast({
-        title: "Could not log the status",
-        description: err instanceof Error ? err.message : "Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setSaving(null);
-    }
-  };
+  const { saving, log } = useMachineStatusLogger({ machineId, machineName, livePowerKw, thresholdKw, onLogged });
 
   return (
     <div className="flex flex-wrap gap-2 mb-3">
@@ -46,6 +30,7 @@ export default function MachineStatusButtons({
           type="button"
           disabled={saving !== null}
           onClick={() => log(s)}
+          title={s === "maintenance" ? "Logs Maintenance and creates a ticket" : undefined}
           className="inline-flex items-center gap-2 h-8 px-3.5 rounded-full border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-gray-700 dark:text-zinc-200 shadow-sm transition-all hover:bg-gray-50 hover:border-gray-300 dark:hover:bg-zinc-800 dark:hover:border-zinc-600 active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           {saving === s ? "Logging…" : machineStatusLabel({ status: s, comment: null })}

@@ -222,7 +222,7 @@ type DemoStatusEvent = {
   timestamp: string;
 };
 
-const DEMO_STATUS_CYCLE: MachineStatus[] = ["machine_active", "loading", "machine_active", "offloading", "machine_idle", "maintenance"];
+const DEMO_STATUS_CYCLE: MachineStatus[] = ["loading", "cutting", "offloading", "waiting_for_blocks", "loading", "cutting", "offloading", "idle", "maintenance"];
 const demoStatusStore = new Map<string, DemoStatusEvent[]>();
 
 // a few statuses per machine over the last week, roughly every 3 hours
