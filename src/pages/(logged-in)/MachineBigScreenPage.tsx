@@ -65,7 +65,7 @@ function Sparkline({ points }: { points: LivePoint[] }) {
   const now = Date.now();
   const visible = points.filter((p) => p.t >= now - SPARK_WINDOW_MS);
   if (visible.length < 2) {
-    return <div className="flex-1 flex items-center justify-center text-sm text-[#8a93a6]">Waiting for live data…</div>;
+    return <div className="flex-1 flex items-center justify-center text-sm text-gray-500 dark:text-[#8a93a6]">Waiting for live data…</div>;
   }
   const max = Math.max(...visible.map((p) => p.v), 0.1) * 1.1;
   const x = (t: number) => ((t - (now - SPARK_WINDOW_MS)) / SPARK_WINDOW_MS) * 200;
@@ -73,25 +73,29 @@ function Sparkline({ points }: { points: LivePoint[] }) {
   const line = visible.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
   const area = `${line} L${x(visible[visible.length - 1].t).toFixed(1)},40 L${x(visible[0].t).toFixed(1)},40Z`;
   return (
-    <svg className="flex-1 w-full min-h-[90px]" viewBox="0 0 200 40" preserveAspectRatio="none">
+    <svg className="flex-1 w-full min-h-[80px]" viewBox="0 0 200 40" preserveAspectRatio="none">
       <defs>
         <linearGradient id="bs-spark" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="#3b82f6" stopOpacity=".45" />
+          <stop offset="0" stopColor="#3b82f6" stopOpacity=".35" />
           <stop offset="1" stopColor="#3b82f6" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path d={area} fill="url(#bs-spark)" />
-      <path d={line} fill="none" stroke="#60a5fa" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      <path d={line} fill="none" stroke="#3b82f6" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
   );
 }
 
 function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`rounded-2xl border border-[#1f2837] bg-[#131a26] p-5 min-h-0 ${className}`}>{children}</div>;
+  return (
+    <div className={`rounded-2xl border border-gray-200 bg-white shadow-sm dark:shadow-none dark:border-[#1f2837] dark:bg-[#131a26] p-5 min-h-0 ${className}`}>
+      {children}
+    </div>
+  );
 }
 
 function PanelLabel({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#8a93a6]">{children}</p>;
+  return <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gray-500 dark:text-[#8a93a6]">{children}</p>;
 }
 
 /** Full-screen view of one machine for a shop-floor screen: live load, cycles, cost and one-click statuses */
@@ -121,10 +125,10 @@ export default function MachineBigScreenPage() {
   const isIdle = isOnline && !isRunning;
   const stateLabel = isRunning ? "RUNNING" : isIdle ? "IDLE" : "OFFLINE";
   const stateStyle = isRunning
-    ? { pill: "bg-[#0f2e1d] text-[#4ade80] border-[#1d5c38]", dot: "#4ade80" }
+    ? { pill: "bg-green-50 text-green-700 border-green-200 dark:bg-[#0f2e1d] dark:text-[#4ade80] dark:border-[#1d5c38]", dot: "#22c55e" }
     : isIdle
-    ? { pill: "bg-[#2e2510] text-[#fbbf24] border-[#5c4a1d]", dot: "#fbbf24" }
-    : { pill: "bg-[#1f2430] text-[#8a93a6] border-[#2a3446]", dot: "#64748b" };
+    ? { pill: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-[#2e2510] dark:text-[#fbbf24] dark:border-[#5c4a1d]", dot: "#f59e0b" }
+    : { pill: "bg-gray-100 text-gray-500 border-gray-200 dark:bg-[#1f2430] dark:text-[#8a93a6] dark:border-[#2a3446]", dot: "#64748b" };
 
   // ── clock
   useEffect(() => {
@@ -223,167 +227,172 @@ export default function MachineBigScreenPage() {
   const latest = todayEvents[0] ?? null;
   const costToday = energyKwh != null ? energyKwh * ENERGY_RATE : null;
   const timelineStart = new Date(now.getTime() - TIMELINE_WINDOW_HOURS * 3_600_000);
+  const muted = "text-gray-500 dark:text-[#8a93a6]";
+  const strong = "text-gray-900 dark:text-[#e6e9ef] font-semibold";
 
   if (!machineId) {
     return (
-      <div className="min-h-screen bg-[#0b0f17] text-[#e6e9ef] p-8">
+      <div className="min-h-[calc(100vh-72px)] bg-gray-50 dark:bg-[#0b0f17] text-gray-900 dark:text-[#e6e9ef] p-8">
         No machine selected. <Link to="/app" className="underline">Choose a machine</Link>.
       </div>
     );
   }
 
   return (
-    // forced dark: the timeline uses dark: variants
-    <div className="dark">
-      {/* fills the screen below the 72px navbar; on large screens nothing scrolls */}
-      <div className="min-h-[calc(100vh-72px)] xl:h-[calc(100vh-72px)] bg-[#0b0f17] text-[#e6e9ef] flex flex-col gap-5 p-6 xl:overflow-hidden">
-        {/* top bar */}
-        <div className="flex items-center gap-4 flex-wrap">
-          <h1 className="text-[clamp(1.5rem,2.4vw,2.6rem)] font-extrabold tracking-tight">
-            {machine?.name ?? <span className="text-[#8a93a6] animate-pulse">Loading…</span>}
-          </h1>
-          <span className={`inline-flex items-center gap-2 px-3.5 py-1 rounded-full border text-sm font-bold tracking-[0.08em] ${stateStyle.pill}`}>
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: stateStyle.dot, boxShadow: `0 0 10px ${stateStyle.dot}` }} />
-            {stateLabel}
-          </span>
-          <span className="flex-1" />
-          <Link to={`/app/machine?machineId=${machineId}`} className="text-xs text-[#8a93a6] hover:text-white underline">
-            ← Exit big screen
-          </Link>
-          <span className="text-sm text-[#8a93a6]">{now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</span>
-          <span className="text-[clamp(1.5rem,2.4vw,2.6rem)] font-bold tabular-nums">{hhmm(now)}</span>
-        </div>
-        {error && <p className="text-red-400 text-sm">{error}</p>}
+    // light by default, follows the app's dark mode toggle.
+    // Tablet portrait and below: one column (live → statuses → cycles/cost → timeline → log).
+    // lg and up: two columns; on screens at least 800px tall they fill the space below the 72px navbar without scrolling.
+    <div className="min-h-[calc(100vh-72px)] [@media(min-width:1024px)_and_(min-height:800px)]:h-[calc(100vh-72px)] bg-gray-50 dark:bg-[#0b0f17] text-gray-900 dark:text-[#e6e9ef] flex flex-col gap-4 lg:gap-5 p-4 md:p-6 [@media(min-width:1024px)_and_(min-height:800px)]:overflow-hidden">
+      {/* top bar */}
+      <div className="flex items-center gap-x-4 gap-y-2 flex-wrap">
+        <h1 className="text-[clamp(1.4rem,2.4vw,2.6rem)] font-extrabold tracking-tight">
+          {machine?.name ?? <span className={`${muted} animate-pulse`}>Loading…</span>}
+        </h1>
+        <span className={`inline-flex items-center gap-2 px-3.5 py-1 rounded-full border text-sm font-bold tracking-[0.08em] ${stateStyle.pill}`}>
+          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: stateStyle.dot, boxShadow: `0 0 8px ${stateStyle.dot}` }} />
+          {stateLabel}
+        </span>
+        <span className="flex-1" />
+        <Link to={`/app/machine?machineId=${machineId}`} className={`text-xs underline hover:text-gray-900 dark:hover:text-white ${muted}`}>
+          ← Exit big screen
+        </Link>
+        <span className={`text-sm ${muted}`}>{now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</span>
+        <span className="text-[clamp(1.4rem,2.4vw,2.6rem)] font-bold tabular-nums">{hhmm(now)}</span>
+      </div>
+      {error && <p className="text-red-500 dark:text-red-400 text-sm">{error}</p>}
 
-        <div className="grid grid-cols-1 xl:grid-cols-[1.65fr_1fr] gap-5 flex-1 min-h-0">
-          {/* left: live load, cycles + cost, timeline */}
-          <div className="grid grid-rows-[1fr_auto_auto] gap-5 min-h-0">
-            <Panel className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-8">
-              <div>
-                <PanelLabel>{liveAmps != null ? "Live current" : "Live power"}</PanelLabel>
-                <div className="mt-3 font-extrabold leading-none tabular-nums tracking-[-0.04em] text-[clamp(4rem,8.5vw,10rem)]">
-                  {shownValue > 0 ? shownValue.toFixed(1) : "—"}
-                  <span className="ml-2 text-[0.36em] font-semibold text-[#8a93a6] tracking-normal">{liveAmps != null ? "A" : "kW"}</span>
-                </div>
-                <div className="mt-4 flex gap-6 text-base text-[#8a93a6]">
-                  {liveAmps != null && <span>Power <b className="text-[#e6e9ef] font-semibold">{livePower > 0 ? `${livePower.toFixed(1)} kW` : "—"}</b></span>}
-                  {machine?.maxPowerConsumption ? <span>Max <b className="text-[#e6e9ef] font-semibold">{machine.maxPowerConsumption} kW</b></span> : null}
-                  {livePower > 0 && <span>Cost now <b className="text-[#e6e9ef] font-semibold">€{(livePower * ENERGY_RATE).toFixed(2)}/h</b></span>}
-                </div>
-              </div>
-              <div className="flex flex-col min-h-0">
-                <Sparkline points={history} />
-                <div className="mt-1 flex justify-between text-xs text-[#8a93a6] tabular-nums">
-                  <span>−10 min</span><span>−5 min</span><span>now</span>
-                </div>
-              </div>
-            </Panel>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <Panel className="flex items-end justify-between gap-4">
-                <div>
-                  <PanelLabel>Cycles · today</PanelLabel>
-                  <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2.5rem,3.8vw,4.5rem)]">
-                    {cycles ?? "—"}
-                  </div>
-                </div>
-                <div className="text-right text-base text-[#8a93a6] leading-relaxed">
-                  Cycle time <b className="text-[#e6e9ef] font-semibold">{cycleTimeS != null ? `${cycleTimeS} s` : "—"}</b>
-                </div>
-              </Panel>
-              <Panel className="flex items-end justify-between gap-4">
-                <div>
-                  <PanelLabel>Energy cost · today</PanelLabel>
-                  <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2.5rem,3.8vw,4.5rem)]">
-                    {costToday != null ? `€${costToday.toFixed(2)}` : "—"}
-                  </div>
-                </div>
-                <div className="text-right text-base text-[#8a93a6] leading-relaxed">
-                  <b className="text-[#e6e9ef] font-semibold">{energyKwh != null ? energyKwh.toFixed(1) : "—"}</b> kWh
-                  <br />@ €{ENERGY_RATE}/kWh
-                </div>
-              </Panel>
+      <div className="grid grid-cols-1 gap-4 lg:gap-5 flex-1 min-h-0 lg:grid-cols-[1.6fr_1fr] lg:grid-rows-[1fr_auto_auto] lg:[grid-template-areas:'hero_buttons'_'kpis_log'_'timeline_log']">
+        {/* live current / power */}
+        <Panel className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 sm:gap-8 lg:[grid-area:hero]">
+          <div>
+            <PanelLabel>{liveAmps != null ? "Live current" : "Live power"}</PanelLabel>
+            <div className="mt-3 font-extrabold leading-none tabular-nums tracking-[-0.04em] text-[clamp(3.5rem,8vw,10rem)]">
+              {shownValue > 0 ? shownValue.toFixed(1) : "—"}
+              <span className={`ml-2 text-[0.36em] font-semibold tracking-normal ${muted}`}>{liveAmps != null ? "A" : "kW"}</span>
             </div>
-
-            <Panel>
-              <div className="flex justify-between items-baseline mb-1">
-                <PanelLabel>Production timeline · last {TIMELINE_WINDOW_HOURS}h</PanelLabel>
-                <span className="text-sm text-[#8a93a6] tabular-nums">{hhmm(timelineStart)} – now</span>
-              </div>
-              <ProductionTimeline events={events} start={timelineStart} now={now} />
-            </Panel>
+            <div className={`mt-4 flex flex-wrap gap-x-6 gap-y-1 text-base ${muted}`}>
+              {liveAmps != null && <span>Power <b className={strong}>{livePower > 0 ? `${livePower.toFixed(1)} kW` : "—"}</b></span>}
+              {machine?.maxPowerConsumption ? <span>Max <b className={strong}>{machine.maxPowerConsumption} kW</b></span> : null}
+              {livePower > 0 && <span>Cost now <b className={strong}>€{(livePower * ENERGY_RATE).toFixed(2)}/h</b></span>}
+            </div>
           </div>
-
-          {/* right: status buttons + log */}
-          <div className="grid grid-rows-[auto_1fr] gap-5 min-h-0">
-            <Panel>
-              <PanelLabel>Log machine status</PanelLabel>
-              <div className="grid grid-cols-2 gap-3 mt-4">
-                {MACHINE_STATUS_OPTIONS.map((s, i) => {
-                  const current = latest?.status === s;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      disabled={saving !== null}
-                      onClick={() => logStatus(s)}
-                      className={`flex items-center justify-between gap-3 h-[clamp(3.5rem,5vw,5.5rem)] px-5 rounded-xl border text-[clamp(1rem,1.4vw,1.6rem)] font-semibold text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
-                        i === MACHINE_STATUS_OPTIONS.length - 1 && MACHINE_STATUS_OPTIONS.length % 2 === 1 ? "col-span-2" : ""
-                      } ${
-                        current
-                          ? "border-[#0ea5e9] bg-[#10283a] shadow-[inset_0_0_0_1px_#0ea5e9]"
-                          : "border-[#2a3446] bg-[#1a2232] hover:bg-[#202a3d] hover:border-[#3a465c]"
-                      }`}
-                      style={current ? { borderColor: machineStatusColor(s), boxShadow: `inset 0 0 0 1px ${machineStatusColor(s)}` } : undefined}
-                    >
-                      {saving === s ? "Logging…" : machineStatusLabel({ status: s, comment: null })}
-                      <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(s) }} />
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mt-4 text-base text-[#8a93a6]">
-                {latest ? (
-                  <>Last: <b className="text-[#e6e9ef]">{machineStatusLabel(latest)}</b> · {timeAgo(latest.timestamp, now)}</>
-                ) : (
-                  "No status logged today."
-                )}
-              </p>
-            </Panel>
-
-            <Panel className="flex flex-col">
-              <div className="flex items-center justify-between">
-                <PanelLabel>Status log</PanelLabel>
-                <span className="text-xs text-[#8a93a6] border border-[#2a3446] rounded-full px-3 py-0.5">Today · {todayEvents.length}</span>
-              </div>
-              <table className="w-full mt-3 text-[clamp(1rem,1.2vw,1.4rem)]">
-                <thead>
-                  <tr className="text-left text-xs uppercase tracking-[0.12em] text-[#8a93a6] border-b border-[#1f2837]">
-                    <th className="py-2 font-semibold">Status type</th>
-                    <th className="py-2 font-semibold text-right">Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {todayEvents.length === 0 ? (
-                    <tr><td colSpan={2} className="py-3 text-base text-[#8a93a6]">Nothing logged yet today.</td></tr>
-                  ) : (
-                    todayEvents.slice(0, LOG_ROWS).map((e, i) => (
-                      <tr key={e._id} className={`border-b border-[#1a2130] ${i === 0 ? "text-white font-semibold" : ""}`}>
-                        <td className="py-2.5">
-                          <span className="flex items-center gap-3">
-                            <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(e.status) }} />
-                            {machineStatusLabel(e)}
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums">{hhmmss(new Date(e.timestamp))}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </Panel>
+          <div className="flex flex-col min-h-[100px]">
+            <Sparkline points={history} />
+            <div className={`mt-1 flex justify-between text-xs tabular-nums ${muted}`}>
+              <span>−10 min</span><span>−5 min</span><span>now</span>
+            </div>
           </div>
+        </Panel>
+
+        {/* status buttons */}
+        <Panel className="flex flex-col lg:[grid-area:buttons]">
+          <PanelLabel>Log machine status</PanelLabel>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-2 auto-rows-fr gap-2.5 mt-3 flex-1">
+            {MACHINE_STATUS_OPTIONS.map((s, i) => {
+              const color = machineStatusColor(s);
+              const current = latest?.status === s;
+              // the odd last button spans the row in the 2-column layouts
+              const spanLast = i === MACHINE_STATUS_OPTIONS.length - 1 && MACHINE_STATUS_OPTIONS.length % 2 === 1;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  disabled={saving !== null}
+                  onClick={() => logStatus(s)}
+                  className={`flex items-center justify-between gap-3 min-h-[3.75rem] lg:min-h-[3.25rem] px-5 rounded-xl border text-[clamp(1rem,1.4vw,1.6rem)] font-semibold text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
+                    spanLast ? "col-span-2 md:col-span-1 lg:col-span-2" : ""
+                  } ${
+                    current
+                      ? "text-gray-900 dark:text-white"
+                      : "border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 dark:border-[#2a3446] dark:bg-[#1a2232] dark:hover:bg-[#202a3d] dark:hover:border-[#3a465c]"
+                  }`}
+                  style={current ? { borderColor: color, backgroundColor: `${color}1f`, boxShadow: `inset 0 0 0 1px ${color}` } : undefined}
+                >
+                  {saving === s ? "Logging…" : machineStatusLabel({ status: s, comment: null })}
+                  <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                </button>
+              );
+            })}
+          </div>
+          <p className={`mt-3 text-base ${muted}`}>
+            {latest ? (
+              <>Last: <b className={strong}>{machineStatusLabel(latest)}</b> · {timeAgo(latest.timestamp, now)}</>
+            ) : (
+              "No status logged today."
+            )}
+          </p>
+        </Panel>
+
+        {/* cycles + energy cost */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:gap-5 lg:[grid-area:kpis]">
+          <Panel className="flex items-end justify-between gap-4">
+            <div>
+              <PanelLabel>Cycles · today</PanelLabel>
+              <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2.5rem,3.8vw,4.5rem)]">
+                {cycles ?? "—"}
+              </div>
+            </div>
+            <div className={`text-right text-base leading-relaxed ${muted}`}>
+              Cycle time <b className={strong}>{cycleTimeS != null ? `${cycleTimeS} s` : "—"}</b>
+            </div>
+          </Panel>
+          <Panel className="flex items-end justify-between gap-4">
+            <div>
+              <PanelLabel>Energy cost · today</PanelLabel>
+              <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2.5rem,3.8vw,4.5rem)]">
+                {costToday != null ? `€${costToday.toFixed(2)}` : "—"}
+              </div>
+            </div>
+            <div className={`text-right text-base leading-relaxed ${muted}`}>
+              <b className={strong}>{energyKwh != null ? energyKwh.toFixed(1) : "—"}</b> kWh
+              <br />@ €{ENERGY_RATE}/kWh
+            </div>
+          </Panel>
         </div>
+
+        {/* production timeline */}
+        <Panel className="lg:[grid-area:timeline]">
+          <div className="flex justify-between items-baseline mb-1 gap-3">
+            <PanelLabel>Production timeline · last {TIMELINE_WINDOW_HOURS}h</PanelLabel>
+            <span className={`text-sm tabular-nums ${muted}`}>{hhmm(timelineStart)} – now</span>
+          </div>
+          <ProductionTimeline events={events} start={timelineStart} now={now} />
+        </Panel>
+
+        {/* status log */}
+        <Panel className="flex flex-col lg:[grid-area:log]">
+          <div className="flex items-center justify-between">
+            <PanelLabel>Status log</PanelLabel>
+            <span className={`text-xs border border-gray-200 dark:border-[#2a3446] rounded-full px-3 py-0.5 ${muted}`}>Today · {todayEvents.length}</span>
+          </div>
+          <div className="mt-3 min-h-0 overflow-y-auto">
+            <table className="w-full text-[clamp(1rem,1.2vw,1.4rem)]">
+              <thead>
+                <tr className={`text-left text-xs uppercase tracking-[0.12em] border-b border-gray-200 dark:border-[#1f2837] ${muted}`}>
+                  <th className="py-2 font-semibold">Status type</th>
+                  <th className="py-2 font-semibold text-right">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {todayEvents.length === 0 ? (
+                  <tr><td colSpan={2} className={`py-3 text-base ${muted}`}>Nothing logged yet today.</td></tr>
+                ) : (
+                  todayEvents.slice(0, LOG_ROWS).map((e, i) => (
+                    <tr key={e._id} className={`border-b border-gray-100 dark:border-[#1a2130] ${i === 0 ? "font-semibold text-gray-900 dark:text-white" : "text-gray-700 dark:text-[#e6e9ef]"}`}>
+                      <td className="py-2.5">
+                        <span className="flex items-center gap-3">
+                          <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(e.status) }} />
+                          {machineStatusLabel(e)}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-right tabular-nums">{hhmmss(new Date(e.timestamp))}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
       </div>
     </div>
   );
