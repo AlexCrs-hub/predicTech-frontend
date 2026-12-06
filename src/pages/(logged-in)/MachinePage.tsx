@@ -540,10 +540,12 @@ export default function MachinePage() {
       <div className="grid grid-cols-1 xl:grid-cols-[320px_1fr] gap-4 p-5">
         {/* left column */}
         <div className="flex flex-col gap-4">
-          {/* how often each status was logged, same period as the status log */}
           <Card>
-            <Label>Status Counts · {statusPeriod.label}</Label>
-            <MachineStatusCounts events={statusEvents} periodLabel={statusPeriod.label} loading={statusLoading} />
+            <Label>Cycles</Label>
+            <BigNumber value={metrics.cycles ?? "—"} unit="cycles" />
+            <p className="text-xs text-gray-400 dark:text-zinc-500 text-right mt-2">
+              in {dtPeriod.label}
+            </p>
           </Card>
 
           <Card>
@@ -551,12 +553,10 @@ export default function MachinePage() {
             <CuttingGauge value={metrics.cuttingPct ?? 0} />
           </Card>
 
+          {/* how often each status was logged, same period as the status log */}
           <Card>
-            <Label>Cycles</Label>
-            <BigNumber value={metrics.cycles ?? "—"} unit="cycles" />
-            <p className="text-xs text-gray-400 dark:text-zinc-500 text-right mt-2">
-              in {dtPeriod.label}
-            </p>
+            <Label>Status Counts · {statusPeriod.label}</Label>
+            <MachineStatusCounts events={statusEvents} periodLabel={statusPeriod.label} loading={statusLoading} />
           </Card>
 
           <Card>

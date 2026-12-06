@@ -70,6 +70,35 @@ export function statusCountRows(events: MachineStatusEvent[]): { status: Machine
   return rows;
 }
 
+/**
+ * Time spent in each status. Statuses are timestamps, so a status lasts until the next
+ * one logged on the same machine; the latest one lasts until `nowMs`.
+ * Takes the events of each machine separately and adds the machines up.
+ * Every current status is listed (0 included); old statuses only when they occur.
+ */
+export function statusTimeTotals(
+  eventsPerMachine: MachineStatusEvent[][],
+  nowMs: number,
+): { status: MachineStatus; ms: number; count: number }[] {
+  const totals = new Map<MachineStatus, { ms: number; count: number }>();
+  for (const events of eventsPerMachine) {
+    const sorted = [...events].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    sorted.forEach((e, i) => {
+      const start = new Date(e.timestamp).getTime();
+      const end = i + 1 < sorted.length ? new Date(sorted[i + 1].timestamp).getTime() : nowMs;
+      const t = totals.get(e.status) ?? { ms: 0, count: 0 };
+      t.ms += Math.max(0, end - start);
+      t.count += 1;
+      totals.set(e.status, t);
+    });
+  }
+  const rows = MACHINE_STATUS_OPTIONS.map((status) => ({ status: status as MachineStatus, ...(totals.get(status) ?? { ms: 0, count: 0 }) }));
+  for (const [status, t] of totals) {
+    if (!(MACHINE_STATUS_OPTIONS as MachineStatus[]).includes(status)) rows.push({ status, ...t });
+  }
+  return rows;
+}
+
 const BASE = `${API_URLS.BACKEND_URL}/machine-status-events`;
 
 async function apiFetch(input: string, init?: RequestInit) {

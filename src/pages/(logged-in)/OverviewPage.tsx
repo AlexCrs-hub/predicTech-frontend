@@ -16,6 +16,9 @@ import {
   ResponsiveContainer, Cell, LineChart, Line,
 } from "recharts";
 import { Download } from "lucide-react";
+import {
+  MachineStatusEvent, fetchMachineStatusEvents, machineStatusColor, machineStatusLabel, statusTimeTotals,
+} from "@/lib/api/machineStatusEventsApi";
 
 // ── Period options ────────────────────────────────────────────────────────────
 const PERIODS = [
@@ -62,46 +65,12 @@ function buildCostData(machines: Machine[], days: number): { date: string; cost:
   });
 }
 
-// ── Status bar definitions ────────────────────────────────────────────────────
-const STATUS_BARS = [
-  { key: "cutting",     label: "Cutting",       color: "#3b82f6" },
-  { key: "reloading",   label: "Reloading",     color: "#a855f7" },
-  { key: "idle",        label: "Idle",          color: "#f59e0b" },
-  { key: "plannedDT",   label: "Planned DT",    color: "#6b7280" },
-  { key: "unplannedDT", label: "Unplanned DT",  color: "#f97316" },
-] as const;
-type StatusKey = typeof STATUS_BARS[number]["key"];
-
-function computeHours(machineId: string, totalHours: number, real?: MachineMetric): Record<StatusKey, number> {
-  if (real) {
-    const f = totalHours / 24; // scale from 1-day base
-    const cutting    = +(real.cuttingHours * f).toFixed(1);
-    const dt         = +(real.downtimeHours * f).toFixed(1);
-    const runtime    = +((real.utilization / 100) * totalHours).toFixed(1);
-    const reloading  = +Math.max(0, (runtime - cutting) * 0.15).toFixed(1);
-    const idle       = +Math.max(0, runtime - cutting - reloading).toFixed(1);
-    return {
-      cutting,
-      reloading,
-      idle,
-      plannedDT:   +(dt * 0.55).toFixed(1),
-      unplannedDT: +(dt * 0.45).toFixed(1),
-    };
-  }
-  const u = getMachineUtilization(machineId);
-  const runtime   = (u.runtimePct / 100) * totalHours;
-  const cutting   = (u.cuttingPct / 100) * runtime;
-  const reloading = runtime * 0.12;
-  const idle      = Math.max(0, runtime - cutting - reloading);
-  const dt        = totalHours - runtime;
-  return {
-    cutting:     +cutting.toFixed(1),
-    reloading:   +reloading.toFixed(1),
-    idle:        +idle.toFixed(1),
-    plannedDT:   +(dt * 0.65).toFixed(1),
-    unplannedDT: +(dt * 0.35).toFixed(1),
-  };
-}
+// Short x-axis labels for the time breakdown chart (the tooltip shows the full name)
+const SHORT_STATUS_LABEL: Record<string, string> = {
+  "Waiting for blocks": "Waiting",
+  "Machine Active": "Active (old)",
+  "Machine Idle": "Idle (old)",
+};
 
 // ── Downtime causes (bar chart) ───────────────────────────────────────────────
 type DowntimeCause = { key: string; name: string; ms: number; count: number; pct: number; color: string };
@@ -238,6 +207,8 @@ export default function OverviewPage() {
   const [dtFilter, setDtFilter] = useState("");
   const [dtBreakdown, setDtBreakdown] = useState<DowntimeBreakdown | null>(null);
   const [dtStatus, setDtStatus] = useState<"loading" | "ok" | "error">("loading");
+  const [statusEvents, setStatusEvents] = useState<Record<string, MachineStatusEvent[]>>({});
+  const [statusLoad, setStatusLoad] = useState<"loading" | "ok" | "error">("loading");
   const { reports } = useNotifications();
   const { liveKw } = useWebSocket();
 
@@ -278,6 +249,25 @@ export default function OverviewPage() {
     });
   }, [machines]);
 
+  // Logged machine statuses of every machine for the selected period (time breakdown chart)
+  useEffect(() => {
+    if (machines.length === 0) return;
+    let cancelled = false;
+    setStatusLoad("loading");
+    Promise.allSettled(
+      machines.map((m) => fetchMachineStatusEvents(m._id, period.hours).then((list) => [m._id, list] as const)),
+    ).then((results) => {
+      if (cancelled) return;
+      const byMachine: Record<string, MachineStatusEvent[]> = {};
+      for (const r of results) {
+        if (r.status === "fulfilled") byMachine[r.value[0]] = Array.isArray(r.value[1]) ? r.value[1] : [];
+      }
+      setStatusEvents(byMachine);
+      setStatusLoad(results.every((r) => r.status === "rejected") ? "error" : "ok");
+    });
+    return () => { cancelled = true; };
+  }, [machines, period.hours]);
+
   // Real downtime split by reason (reported via "Report downtime")
   useEffect(() => {
     let cancelled = false;
@@ -317,13 +307,17 @@ export default function OverviewPage() {
       ? machines
       : machines.filter((m) => m._id === selectedMachine);
 
-  const chartData = STATUS_BARS.map(({ key, label, color }) => {
-    const total = sourceMachines.reduce(
-      (sum, m) => sum + computeHours(m._id, period.hours, machineMetrics[m._id])[key],
-      0,
-    );
-    return { name: label, value: +total.toFixed(1), color };
-  });
+  // time in each logged status, summed over the selected machines
+  const chartData = statusTimeTotals(
+    sourceMachines.map((m) => statusEvents[m._id] ?? []),
+    Date.now(),
+  ).map(({ status, ms, count }) => ({
+    name: machineStatusLabel({ status, comment: null }),
+    value: +(ms / 3_600_000).toFixed(1),
+    count,
+    color: machineStatusColor(status),
+  }));
+  const loggedCount = chartData.reduce((n, d) => n + d.count, 0);
 
   // Power & cost KPIs — fall back to simulated values when WebSocket is silent
   const wsKwTotal = machines.reduce((sum: number, m: Machine) => sum + (liveKw[m._id] || 0), 0);
@@ -349,8 +343,8 @@ export default function OverviewPage() {
 
   const exportTimeBreakdown = () => {
     downloadCsv("time_breakdown.csv", [
-      ["Category", "Hours"],
-      ...chartData.map((d) => [d.name, d.value]),
+      ["Status", "Hours", "Times logged"],
+      ...chartData.map((d) => [d.name, d.value, d.count]),
     ]);
   };
 
@@ -369,21 +363,21 @@ export default function OverviewPage() {
   };
 
   // ── Insights computation ──────────────────────────────────────────────────
-  const totalHours = Math.max(1, sourceMachines.length * period.hours);
-  const cuttingH   = chartData.find((d) => d.name === "Cutting")?.value      ?? 0;
-  const idleH      = chartData.find((d) => d.name === "Idle")?.value          ?? 0;
-  const unplannedH = chartData.find((d) => d.name === "Unplanned DT")?.value  ?? 0;
-  const plannedH   = chartData.find((d) => d.name === "Planned DT")?.value    ?? 0;
-  const cPct = (cuttingH   / totalHours) * 100;
-  const iPct = (idleH      / totalHours) * 100;
-  const uPct = (unplannedH / totalHours) * 100;
+  // shares of the logged time
+  const loggedH = chartData.reduce((h, d) => h + d.value, 0);
+  const pctOf = (name: string) => (loggedH > 0 ? ((chartData.find((d) => d.name === name)?.value ?? 0) / loggedH) * 100 : 0);
+  const cPct = pctOf("Cutting");
+  const iPct = pctOf("Idle");
+  const wPct = pctOf("Waiting for blocks");
+  const mPct = pctOf("Maintenance");
 
   const timeInsights: Insight[] = [];
-  if (cPct > 55) timeInsights.push({ text: `Machines are actively cutting ${cPct.toFixed(0)}% of the period — excellent throughput`, type: "good" });
-  if (iPct > 25) timeInsights.push({ text: `Idle time is ${iPct.toFixed(0)}% of the period — consider optimizing shift scheduling`, type: "warning" });
-  if (uPct > 15) timeInsights.push({ text: `Unplanned downtime at ${uPct.toFixed(0)}% — preventive maintenance may reduce this`, type: "warning" });
-  if (unplannedH > plannedH * 2 && plannedH > 0) timeInsights.push({ text: `Unplanned downtime is more than twice the planned rate`, type: "warning" });
-  if (uPct < 5 && cPct > 45) timeInsights.push({ text: `Low unplanned downtime this period — operations are well under control`, type: "good" });
+  if (loggedH > 0) {
+    if (cPct > 55) timeInsights.push({ text: `Cutting ${cPct.toFixed(0)}% of the logged time — excellent throughput`, type: "good" });
+    if (wPct > 15) timeInsights.push({ text: `Waiting for blocks ${wPct.toFixed(0)}% of the logged time — check the material supply`, type: "warning" });
+    if (iPct > 25) timeInsights.push({ text: `Idle ${iPct.toFixed(0)}% of the logged time — consider optimizing shift scheduling`, type: "warning" });
+    if (mPct > 10) timeInsights.push({ text: `Maintenance ${mPct.toFixed(0)}% of the logged time — preventive maintenance may reduce this`, type: "warning" });
+  }
 
   const leaderboardInsights: Insight[] = (() => {
     if (leaderboard.length === 0) return [];
@@ -527,10 +521,23 @@ export default function OverviewPage() {
               </div>
             </div>
             <div className="rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-4">
+              <div className="relative">
+              {loggedCount === 0 && (
+                <p className="absolute inset-0 z-10 flex items-center justify-center text-sm text-gray-400 dark:text-zinc-500 pointer-events-none">
+                  {statusLoad === "loading" ? "Loading statuses…" : statusLoad === "error" ? "Could not load the logged statuses." : "No statuses logged in this period."}
+                </p>
+              )}
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={chartData} barCategoryGap="30%">
+                <BarChart data={chartData} barCategoryGap="25%">
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                  <XAxis
+                    dataKey="name"
+                    interval={0}
+                    tick={{ fontSize: 11, fill: "#9ca3af" }}
+                    tickFormatter={(name: string) => SHORT_STATUS_LABEL[name] ?? name}
+                    axisLine={false}
+                    tickLine={false}
+                  />
                   <YAxis
                     tick={{ fontSize: 11, fill: "#9ca3af" }}
                     axisLine={false}
@@ -539,7 +546,7 @@ export default function OverviewPage() {
                     width={40}
                   />
                   <Tooltip
-                    formatter={(value: number) => [`${value} h`, "Hours"]}
+                    formatter={(value: number, _name, item) => [`${value} h · logged ${item.payload.count}×`, "Time"]}
                     contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
                     cursor={{ fill: "#f9fafb" }}
                   />
@@ -550,6 +557,10 @@ export default function OverviewPage() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              </div>
+              <p className="mt-1 text-[11px] text-gray-400 dark:text-zinc-500">
+                From the logged machine statuses: each status lasts until the next one logged on that machine.
+              </p>
             </div>
             <InsightBar insights={timeInsights} />
           </section>
