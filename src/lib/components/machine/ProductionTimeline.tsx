@@ -1,4 +1,3 @@
-import { formatDuration } from "@/lib/api/downtimeRecordsApi";
 import {
   MachineStatus,
   MachineStatusEvent,
@@ -6,15 +5,7 @@ import {
   machineStatusLabel,
 } from "@/lib/api/machineStatusEventsApi";
 
-export type TimelineSegment = {
-  kind: "running" | "downtime";
-  start: Date;
-  end: Date;
-  pct: number;
-};
-
-const RUNNING_COLOR  = "#22c55e";
-const DOWNTIME_COLOR = "#ef4444";
+const RUNNING_COLOR = "#22c55e";
 
 // pins closer than this (in % of the width) go to another row so they don't overlap
 const PIN_MIN_GAP_PCT = 2.2;
@@ -64,16 +55,14 @@ function axisTicks(start: Date, now: Date): { pct: number; label: string }[] {
 }
 
 /**
- * Recent window: running/downtime bar, one-click machine statuses as pins above it,
+ * Recent window: time bar, one-click machine statuses as pins above it,
  * and an hour axis below.
  */
 export default function ProductionTimeline({
-  segments,
   events,
   start,
   now,
 }: {
-  segments: TimelineSegment[];
   events: MachineStatusEvent[];
   start: Date;
   now: Date;
@@ -83,8 +72,6 @@ export default function ProductionTimeline({
   const usedRows = pins.length ? Math.max(...pins.map((p) => p.row)) + 1 : 1;
   const laneHeight = usedRows * PIN_ROW_PX + 6;
 
-  const runningMs  = segments.filter((s) => s.kind === "running").reduce((a, s) => a + (s.end.getTime() - s.start.getTime()), 0);
-  const downtimeMs = segments.filter((s) => s.kind === "downtime").reduce((a, s) => a + (s.end.getTime() - s.start.getTime()), 0);
   const statuses = [...new Set(pins.map((p) => p.event.status))] as MachineStatus[];
 
   return (
@@ -117,24 +104,11 @@ export default function ProductionTimeline({
           );
         })}
 
-        <div className="flex h-8 rounded-lg overflow-hidden bg-gray-100 dark:bg-zinc-800 ring-1 ring-inset ring-black/5 dark:ring-white/5">
-          {segments.length === 0 ? (
-            <div className="flex-1" />
-          ) : (
-            segments.map((seg, i) => (
-              <div
-                key={i}
-                title={`${seg.kind === "running" ? "Running" : "Downtime"} ${hhmm(seg.start)}–${hhmm(seg.end)} (${formatDuration(seg.end.getTime() - seg.start.getTime())})`}
-                className={seg.kind === "downtime" ? "min-w-[3px]" : ""}
-                style={{
-                  flexBasis: `${seg.pct}%`,
-                  backgroundColor: seg.kind === "running" ? RUNNING_COLOR : DOWNTIME_COLOR,
-                  opacity: seg.kind === "running" ? 0.85 : 1,
-                }}
-              />
-            ))
-          )}
-        </div>
+        <div
+          className="h-8 rounded-lg ring-1 ring-inset ring-black/5 dark:ring-white/5"
+          style={{ backgroundColor: RUNNING_COLOR, opacity: 0.85 }}
+          title={`${hhmm(start)}–${hhmm(now)}`}
+        />
       </div>
 
       {/* hour axis */}
@@ -155,12 +129,10 @@ export default function ProductionTimeline({
         </span>
       </div>
 
-      {/* legend + shift summary */}
+      {/* legend */}
       <div className="flex items-center justify-between mt-2 gap-3 flex-wrap">
         <div className="flex items-center gap-x-4 gap-y-1 flex-wrap">
           {[
-            { label: "Running", color: RUNNING_COLOR, pin: false },
-            { label: "Downtime", color: DOWNTIME_COLOR, pin: false },
             ...statuses.map((s) => ({ label: machineStatusLabel({ status: s, comment: null }), color: machineStatusColor(s), pin: true })),
           ].map(({ label, color, pin }) => (
             <span key={label} className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-zinc-400">
@@ -172,11 +144,6 @@ export default function ProductionTimeline({
             </span>
           ))}
         </div>
-        <span className="text-xs text-gray-400 dark:text-zinc-500 shrink-0 tabular-nums">
-          Running <span className="font-semibold text-gray-600 dark:text-zinc-300">{formatDuration(runningMs)}</span>
-          {" · "}
-          Downtime <span className="font-semibold text-gray-600 dark:text-zinc-300">{formatDuration(downtimeMs)}</span>
-        </span>
       </div>
       {pins.length === 0 && (
         <p className="text-[10px] text-gray-400 dark:text-zinc-600 mt-1.5">

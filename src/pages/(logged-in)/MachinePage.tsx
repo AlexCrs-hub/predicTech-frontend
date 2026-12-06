@@ -32,8 +32,8 @@ import {
   toPeriod,
 } from "@/lib/api/metricsApi";
 import {
-  fetchDowntimeBreakdown, fetchDowntimeTimeline,
-  downtimeEnd, formatDuration,
+  fetchDowntimeBreakdown,
+  formatDuration,
   DowntimeBreakdown, DowntimeRecord,
   REASON_LABEL, REASON_COLOR, UNREPORTED_COLOR,
 } from "@/lib/api/downtimeRecordsApi";
@@ -56,30 +56,6 @@ const DOWNTIME_POLL_MS = 60_000;
 
 function getTimelineStart(now = new Date()) {
   return new Date(now.getTime() - TIMELINE_WINDOW_HOURS * 3_600_000);
-}
-
-type ShiftSegment =
-  | { kind: "running"; start: Date; end: Date; pct: number }
-  | { kind: "downtime"; start: Date; end: Date; pct: number; record: DowntimeRecord };
-
-function buildShiftSegments(records: DowntimeRecord[], shiftStart: Date, now: Date): ShiftSegment[] {
-  const total = now.getTime() - shiftStart.getTime();
-  if (total <= 0) return [];
-  const pct = (a: Date, b: Date) => ((b.getTime() - a.getTime()) / total) * 100;
-  const out: ShiftSegment[] = [];
-  let cursor = shiftStart;
-  [...records]
-    .sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime())
-    .forEach((record) => {
-      const start = new Date(Math.max(new Date(record.startedAt).getTime(), cursor.getTime()));
-      const end   = new Date(Math.min(downtimeEnd(record).getTime(), now.getTime()));
-      if (end <= start) return;
-      if (start > cursor) out.push({ kind: "running", start: cursor, end: start, pct: pct(cursor, start) });
-      out.push({ kind: "downtime", start, end, pct: pct(start, end), record });
-      cursor = end;
-    });
-  if (cursor < now) out.push({ kind: "running", start: cursor, end: now, pct: pct(cursor, now) });
-  return out;
 }
 
 // ── shared primitives ─────────────────────────────────────────────────────────
@@ -318,7 +294,6 @@ export default function MachinePage() {
   const [statusEvents, setStatusEvents] = useState<MachineStatusEvent[]>([]);
   const [statusLoading, setStatusLoading] = useState(true);
   const [statusError, setStatusError] = useState(false);
-  const [shiftDowntimes, setShiftDowntimes] = useState<DowntimeRecord[]>([]);
   const [now, setNow] = useState(() => new Date());
   const { machineStates, liveKw } = useWebSocket();
   const [costPeriod, setCostPeriod] = useState<CostPeriod>(COST_PERIODS[0]);
@@ -423,20 +398,11 @@ export default function MachinePage() {
     });
   }, [machineId, dtPeriod.hours, dtRefreshKey]);
 
-  // ── downtime in the timeline window (production timeline)
-  const loadDowntime = useCallback(() => {
-    if (!machineId) return;
-    setNow(new Date());
-    fetchDowntimeTimeline(machineId, TIMELINE_WINDOW_HOURS)
-      .then((list) => setShiftDowntimes(Array.isArray(list) ? list : []))
-      .catch(() => {});
-  }, [machineId]);
-
+  // ── keep the production timeline window moving
   useEffect(() => {
-    loadDowntime();
-    const id = setInterval(loadDowntime, DOWNTIME_POLL_MS);
+    const id = setInterval(() => setNow(new Date()), DOWNTIME_POLL_MS);
     return () => clearInterval(id);
-  }, [loadDowntime, dtRefreshKey]);
+  }, []);
 
   const refreshDowntime = () => setDtRefreshKey((k) => k + 1);
 
@@ -471,7 +437,6 @@ export default function MachinePage() {
   };
 
   const shiftStart    = getTimelineStart(now);
-  const shiftSegments = buildShiftSegments(shiftDowntimes, shiftStart, now);
 
   const cycleTimeS = metrics.cuttingHours != null && metrics.cycles != null && metrics.cycles > 0
     ? +((metrics.cuttingHours * 3600) / metrics.cycles).toFixed(1)
@@ -667,12 +632,11 @@ export default function MachinePage() {
             />
           </Card>
 
-          {/* production timeline — last TIMELINE_WINDOW_HOURS, real downtime records */}
+          {/* production timeline — last TIMELINE_WINDOW_HOURS with logged machine statuses */}
           <Card>
             <Label>Production Timeline · last {TIMELINE_WINDOW_HOURS}h</Label>
             <MachineStatusButtons machineId={machineId} onLogged={handleStatusLogged} />
             <ProductionTimeline
-              segments={shiftSegments}
               events={statusEvents}
               start={shiftStart}
               now={now}
