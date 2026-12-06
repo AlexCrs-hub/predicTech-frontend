@@ -47,12 +47,15 @@ function axisTicks(start: Date, now: Date): { pct: number; label: string }[] {
   const span = now.getTime() - start.getTime();
   if (span <= 0) return [];
   const hours = span / 3_600_000;
-  const step = hours <= 4 ? 1 : hours <= 10 ? 2 : hours <= 18 ? 3 : 4;
+  const stepMin = hours <= 3 ? 15 : hours <= 6 ? 30 : hours <= 10 ? 120 : hours <= 18 ? 180 : 240;
+  // first tick on a round multiple of the step after start
+  const stepMs = stepMin * 60_000;
   const first = new Date(start);
-  first.setMinutes(0, 0, 0);
-  if (first < start) first.setHours(first.getHours() + 1);
+  first.setSeconds(0, 0);
+  first.setMinutes(Math.ceil(first.getMinutes() / Math.min(stepMin, 60)) * Math.min(stepMin, 60));
+  if (stepMin > 60) first.setHours(Math.ceil(first.getHours() / (stepMin / 60)) * (stepMin / 60), 0);
   const ticks: { pct: number; label: string }[] = [{ pct: 0, label: hhmm(start) }];
-  for (const t = new Date(first); t < now; t.setHours(t.getHours() + step)) {
+  for (const t = new Date(first); t < now; t.setTime(t.getTime() + stepMs)) {
     const pct = ((t.getTime() - start.getTime()) / span) * 100;
     // keep clear of the start and "now" labels
     if (pct > 7 && pct < 91) ticks.push({ pct, label: hhmm(t) });
@@ -61,7 +64,7 @@ function axisTicks(start: Date, now: Date): { pct: number; label: string }[] {
 }
 
 /**
- * Current shift: running/downtime bar, one-click machine statuses as pins above it,
+ * Recent window: running/downtime bar, one-click machine statuses as pins above it,
  * and an hour axis below.
  */
 export default function ProductionTimeline({

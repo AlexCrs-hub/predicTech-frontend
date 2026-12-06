@@ -50,15 +50,12 @@ const COST_PERIODS = [
 ] as const;
 type CostPeriod = typeof COST_PERIODS[number];
 
-// shift starts 06:00 — the production timeline runs from shift start to now
-const SHIFT_START_HOUR = 6;
+// the production timeline shows a rolling window ending now
+const TIMELINE_WINDOW_HOURS = 2;
 const DOWNTIME_POLL_MS = 60_000;
 
-function getShiftStart(now = new Date()) {
-  const d = new Date(now);
-  d.setHours(SHIFT_START_HOUR, 0, 0, 0);
-  if (d > now) d.setDate(d.getDate() - 1);
-  return d;
+function getTimelineStart(now = new Date()) {
+  return new Date(now.getTime() - TIMELINE_WINDOW_HOURS * 3_600_000);
 }
 
 type ShiftSegment =
@@ -426,13 +423,11 @@ export default function MachinePage() {
     });
   }, [machineId, dtPeriod.hours, dtRefreshKey]);
 
-  // ── downtime in the current shift (production timeline)
+  // ── downtime in the timeline window (production timeline)
   const loadDowntime = useCallback(() => {
     if (!machineId) return;
-    const current = new Date();
-    setNow(current);
-    const shiftHours = (current.getTime() - getShiftStart(current).getTime()) / 3_600_000;
-    fetchDowntimeTimeline(machineId, Math.max(shiftHours, 0.1))
+    setNow(new Date());
+    fetchDowntimeTimeline(machineId, TIMELINE_WINDOW_HOURS)
       .then((list) => setShiftDowntimes(Array.isArray(list) ? list : []))
       .catch(() => {});
   }, [machineId]);
@@ -475,7 +470,7 @@ export default function MachinePage() {
     setReportModal({ records: list, initialRecordId: record._id });
   };
 
-  const shiftStart    = getShiftStart(now);
+  const shiftStart    = getTimelineStart(now);
   const shiftSegments = buildShiftSegments(shiftDowntimes, shiftStart, now);
 
   const cycleTimeS = metrics.cuttingHours != null && metrics.cycles != null && metrics.cycles > 0
@@ -672,9 +667,9 @@ export default function MachinePage() {
             />
           </Card>
 
-          {/* production timeline — current shift, real downtime records */}
+          {/* production timeline — last TIMELINE_WINDOW_HOURS, real downtime records */}
           <Card>
-            <Label>Production Timeline</Label>
+            <Label>Production Timeline · last {TIMELINE_WINDOW_HOURS}h</Label>
             <MachineStatusButtons machineId={machineId} onLogged={handleStatusLogged} />
             <ProductionTimeline
               segments={shiftSegments}
