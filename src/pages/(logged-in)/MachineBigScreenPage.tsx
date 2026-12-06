@@ -34,14 +34,6 @@ const startOfToday = () => {
 const hhmm = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const hhmmss = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-function timeAgo(iso: string, now: Date) {
-  const min = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min ago`;
-  const h = Math.floor(min / 60);
-  return `${h} h ${min % 60} min ago`;
-}
-
 /** Latest live current (A) for a machine from the raw telemetry payload, if a current sensor exists */
 function readCurrentAmps(readingsJson: string, machineId: string): number | null {
   try {
@@ -112,6 +104,8 @@ export default function MachineBigScreenPage() {
   const [energyKwh, setEnergyKwh] = useState<number | null>(null);
   const [events, setEvents] = useState<MachineStatusEvent[]>([]);
   const [saving, setSaving] = useState<MachineStatus | null>(null);
+  // the row just added by a tap is highlighted briefly in the log
+  const [flashId, setFlashId] = useState<string | null>(null);
   const [history, setHistory] = useState<LivePoint[]>([]);
 
   // ── live values
@@ -208,6 +202,8 @@ export default function MachineBigScreenPage() {
     try {
       const event = await logMachineStatus(machineId, status);
       setEvents((prev) => [event, ...prev.filter((e) => e._id !== event._id)]);
+      setFlashId(event._id);
+      setTimeout(() => setFlashId((id) => (id === event._id ? null : id)), 2500);
       toast({ title: `${machineStatusLabel(event)} logged`, description: `At ${hhmm(new Date(event.timestamp))}.` });
     } catch (err) {
       toast({
@@ -224,7 +220,6 @@ export default function MachineBigScreenPage() {
   const shownValue = liveValue > 0 ? liveValue : history.length ? history[history.length - 1].v : 0;
   const todayStart = startOfToday().getTime();
   const todayEvents = events.filter((e) => new Date(e.timestamp).getTime() >= todayStart);
-  const latest = todayEvents[0] ?? null;
   const costToday = energyKwh != null ? energyKwh * ENERGY_RATE : null;
   const timelineStart = new Date(now.getTime() - TIMELINE_WINDOW_HOURS * 3_600_000);
   const muted = "text-gray-500 dark:text-[#8a93a6]";
@@ -288,39 +283,20 @@ export default function MachineBigScreenPage() {
         <Panel className="flex flex-col lg:[grid-area:buttons]">
           <PanelLabel>Log machine status</PanelLabel>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-2 gap-2.5 mt-3">
-            {MACHINE_STATUS_OPTIONS.map((s, i) => {
-              const color = machineStatusColor(s);
-              const current = latest?.status === s;
-              // the odd last button spans the row in the 2-column layouts
-              const spanLast = i === MACHINE_STATUS_OPTIONS.length - 1 && MACHINE_STATUS_OPTIONS.length % 2 === 1;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  disabled={saving !== null}
-                  onClick={() => logStatus(s)}
-                  className={`flex items-center justify-between gap-3 h-12 px-4 rounded-xl border text-[15px] font-medium text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
-                    spanLast ? "col-span-2 md:col-span-1 lg:col-span-2" : ""
-                  } ${
-                    current
-                      ? "text-gray-900 dark:text-white"
-                      : "border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300 dark:border-[#2a3446] dark:bg-[#1a2232] dark:hover:bg-[#202a3d] dark:hover:border-[#3a465c]"
-                  }`}
-                  style={current ? { borderColor: color, backgroundColor: `${color}1f`, boxShadow: `inset 0 0 0 1px ${color}` } : undefined}
-                >
-                  {saving === s ? "Logging…" : machineStatusLabel({ status: s, comment: null })}
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
-                </button>
-              );
-            })}
+            {/* no "selected" state: a tap just logs a timestamp, which shows up in the timeline and the log */}
+            {MACHINE_STATUS_OPTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                disabled={saving !== null}
+                onClick={() => logStatus(s)}
+                className="flex items-center justify-between gap-3 h-12 px-4 rounded-xl border border-gray-200 bg-white text-[15px] font-medium text-left transition-all select-none [-webkit-tap-highlight-color:transparent] active:scale-[0.97] active:bg-gray-100 [@media(hover:hover)]:hover:bg-gray-50 [@media(hover:hover)]:hover:border-gray-300 dark:border-[#2a3446] dark:bg-[#1a2232] dark:active:bg-[#253048] dark:[@media(hover:hover)]:hover:bg-[#202a3d] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {saving === s ? "Logging…" : machineStatusLabel({ status: s, comment: null })}
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(s) }} />
+              </button>
+            ))}
           </div>
-          <p className={`mt-3 text-sm ${muted}`}>
-            {latest ? (
-              <>Last: <b className={strong}>{machineStatusLabel(latest)}</b> · {timeAgo(latest.timestamp, now)}</>
-            ) : (
-              "No status logged today."
-            )}
-          </p>
         </Panel>
 
         {/* cycles + energy cost */}
@@ -378,7 +354,7 @@ export default function MachineBigScreenPage() {
                   <tr><td colSpan={2} className={`py-3 text-sm ${muted}`}>Nothing logged yet today.</td></tr>
                 ) : (
                   todayEvents.slice(0, LOG_ROWS).map((e, i) => (
-                    <tr key={e._id} className={`border-b border-gray-100 dark:border-[#1a2130] ${i === 0 ? "font-semibold text-gray-900 dark:text-white" : "text-gray-700 dark:text-[#e6e9ef]"}`}>
+                    <tr key={e._id} className={`border-b border-gray-100 dark:border-[#1a2130] transition-colors duration-700 ${e._id === flashId ? "bg-blue-50 dark:bg-[#1c2a44]" : ""} ${i === 0 ? "font-semibold text-gray-900 dark:text-white" : "text-gray-700 dark:text-[#e6e9ef]"}`}>
                       <td className="py-2">
                         <span className="flex items-center gap-3">
                           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(e.status) }} />
