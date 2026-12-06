@@ -2,7 +2,7 @@ import { fetchMachineById } from "@/lib/api/machineApi";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { useNotifications } from "@/context/NotificationContext";
 import { useCallback, useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Machine } from "@/lib/components/machineList/types";
 import {
   ResponsiveContainer,
@@ -514,6 +514,12 @@ export default function MachinePage() {
         >
           + Ticket
         </button>
+        <Link
+          to={`/app/machine-bigscreen?machineId=${machineId}`}
+          className="text-xs px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/30 transition-colors font-medium"
+        >
+          Big screen →
+        </Link>
         <button
           onClick={handleExport}
           className="text-xs px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/30 transition-colors font-medium"
