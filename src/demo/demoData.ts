@@ -1,6 +1,7 @@
 import { DEMO_MACHINES, DEMO_MACHINE_MAP, DEMO_METRICS } from "./machines";
 import type { ApiPeriod } from "@/lib/api/metricsApi";
 import type { DowntimeReason } from "@/lib/api/downtimeRecordsApi";
+import type { MachineStatus } from "@/lib/api/machineStatusEventsApi";
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -211,6 +212,54 @@ type DemoDowntimeRecord = {
 };
 
 // Machines with downtime still waiting for a reason (so the button is enabled)
+// ── machine status events (one-click statuses, stored as timestamps) ──────────
+
+type DemoStatusEvent = {
+  _id: string;
+  machine: string;
+  status: MachineStatus;
+  comment: string | null;
+  timestamp: string;
+};
+
+const DEMO_STATUS_CYCLE: MachineStatus[] = ["loading", "cutting", "offloading", "waiting_for_blocks", "loading", "cutting", "offloading", "idle", "maintenance"];
+const demoStatusStore = new Map<string, DemoStatusEvent[]>();
+
+// a few statuses per machine over the last week, roughly every 3 hours
+function statusEventsFor(machineId: string): DemoStatusEvent[] {
+  let list = demoStatusStore.get(machineId);
+  if (!list) {
+    const now = Date.now();
+    const offset = machineId.charCodeAt(machineId.length - 1) || 0;
+    list = Array.from({ length: 56 }, (_, i) => ({
+      _id: `dse-${machineId}-${i}`,
+      machine: machineId,
+      status: DEMO_STATUS_CYCLE[(i + offset) % DEMO_STATUS_CYCLE.length],
+      comment: null,
+      timestamp: new Date(now - (i * 3 + 0.5 + ((i * 7 + offset) % 5) * 0.3) * 3_600_000).toISOString(),
+    }));
+    demoStatusStore.set(machineId, list);
+  }
+  return list;
+}
+
+export function demoMachineStatusEvents(machineId: string, hours: number) {
+  const since = Date.now() - hours * 3_600_000;
+  return statusEventsFor(machineId).filter((e) => new Date(e.timestamp).getTime() >= since);
+}
+
+export function demoLogMachineStatus(machineId: string, status: MachineStatus, comment?: string) {
+  const event: DemoStatusEvent = {
+    _id: `dse-${machineId}-${Date.now()}`,
+    machine: machineId,
+    status,
+    comment: comment?.trim() || null,
+    timestamp: new Date().toISOString(),
+  };
+  statusEventsFor(machineId).unshift(event);
+  return event;
+}
+
 const DEMO_PENDING_MACHINES = new Set(["dm-cnc-002", "dm-weld-004"]);
 const DEMO_REASON_CYCLE: DowntimeReason[] = ["loading", "machine_idle", "offloading", "maintenance", "machine_active"];
 

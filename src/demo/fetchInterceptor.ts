@@ -6,6 +6,7 @@ import {
   demoSensorsForMachine, demoReadingsForSensor,
   demoStartInterval, demoStopInterval,
   demoMachineList, demoMachineById,
+  demoMachineStatusEvents, demoLogMachineStatus,
 } from "./demoData";
 import type { ApiPeriod } from "@/lib/api/metricsApi";
 
@@ -98,6 +99,16 @@ export function installDemoFetch() {
           : ok({ _id: r1, reasonRecorded: true, reason: body.reason ?? "other", comment: body.comment ?? null, downtimeType: body.downtimeType ?? "unplanned" });
       }
       return ok([]);
+    }
+
+    // ── machine status events ──────────────────────────────────────────────────
+    if (r0 === "machine-status-events") {
+      if (method === "POST") {
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        return created(demoLogMachineStatus(body.machineId, body.status ?? "other", body.comment));
+      }
+      const query = new URLSearchParams(url.split("?")[1] ?? "");
+      return ok(demoMachineStatusEvents(r1, Number(query.get("hours")) || 24));
     }
 
     // ── work intervals ─────────────────────────────────────────────────────────

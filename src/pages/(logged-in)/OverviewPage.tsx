@@ -7,15 +7,15 @@ import { getMachineUtilization } from "@/lib/utils/machineSimulation";
 import { useWebSocket } from "@/context/WebSocketContext";
 import { downloadCsv } from "@/lib/utils/exportCsv";
 import { fetchUtilization, fetchCycles, fetchCutting, fetchDowntimeHours, toPeriod } from "@/lib/api/metricsApi";
-import {
-  fetchDowntimeBreakdown, formatDuration,
-  DowntimeBreakdown, REASON_LABEL, REASON_COLOR, UNREPORTED_COLOR,
-} from "@/lib/api/downtimeRecordsApi";
+import { fetchDowntimeBreakdown, formatDuration, DowntimeBreakdown } from "@/lib/api/downtimeRecordsApi";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Cell, LineChart, Line,
 } from "recharts";
 import { Download } from "lucide-react";
+import {
+  MachineStatusEvent, fetchMachineStatusEvents, machineStatusColor, machineStatusLabel, statusTimeTotals,
+} from "@/lib/api/machineStatusEventsApi";
 
 // ── Period options ────────────────────────────────────────────────────────────
 const PERIODS = [
@@ -62,61 +62,24 @@ function buildCostData(machines: Machine[], days: number): { date: string; cost:
   });
 }
 
-// ── Status bar definitions ────────────────────────────────────────────────────
-const STATUS_BARS = [
-  { key: "cutting",     label: "Cutting",       color: "#3b82f6" },
-  { key: "reloading",   label: "Reloading",     color: "#a855f7" },
-  { key: "idle",        label: "Idle",          color: "#f59e0b" },
-  { key: "plannedDT",   label: "Planned DT",    color: "#6b7280" },
-  { key: "unplannedDT", label: "Unplanned DT",  color: "#f97316" },
-] as const;
-type StatusKey = typeof STATUS_BARS[number]["key"];
+// Short x-axis labels for the time breakdown chart (the tooltip shows the full name)
+const SHORT_STATUS_LABEL: Record<string, string> = {
+  "Waiting for blocks": "Waiting",
+};
 
-function computeHours(machineId: string, totalHours: number, real?: MachineMetric): Record<StatusKey, number> {
-  if (real) {
-    const f = totalHours / 24; // scale from 1-day base
-    const cutting    = +(real.cuttingHours * f).toFixed(1);
-    const dt         = +(real.downtimeHours * f).toFixed(1);
-    const runtime    = +((real.utilization / 100) * totalHours).toFixed(1);
-    const reloading  = +Math.max(0, (runtime - cutting) * 0.15).toFixed(1);
-    const idle       = +Math.max(0, runtime - cutting - reloading).toFixed(1);
-    return {
-      cutting,
-      reloading,
-      idle,
-      plannedDT:   +(dt * 0.55).toFixed(1),
-      unplannedDT: +(dt * 0.45).toFixed(1),
-    };
-  }
-  const u = getMachineUtilization(machineId);
-  const runtime   = (u.runtimePct / 100) * totalHours;
-  const cutting   = (u.cuttingPct / 100) * runtime;
-  const reloading = runtime * 0.12;
-  const idle      = Math.max(0, runtime - cutting - reloading);
-  const dt        = totalHours - runtime;
-  return {
-    cutting:     +cutting.toFixed(1),
-    reloading:   +reloading.toFixed(1),
-    idle:        +idle.toFixed(1),
-    plannedDT:   +(dt * 0.65).toFixed(1),
-    unplannedDT: +(dt * 0.35).toFixed(1),
-  };
-}
+// Downtime detected from the current: one record per stop (current below the machine's
+// downtime threshold). Reasons are not logged any more, so stops are only split by length.
+type DowntimeSummary = { totalMs: number; stops: number; long: { ms: number; count: number }; micro: { ms: number; count: number } };
 
-// ── Downtime causes (bar chart) ───────────────────────────────────────────────
-type DowntimeCause = { key: string; name: string; ms: number; count: number; pct: number; color: string };
-
-// share of downtime *time* per reported reason; long unreported downtime gets its own row
-function toDowntimeCauses(b: DowntimeBreakdown | null): DowntimeCause[] {
-  if (!b || b.totalMs <= 0) return [];
-  const rows = [
-    ...b.reasons.map((r) => ({ key: r.reason as string, name: REASON_LABEL[r.reason], ms: r.ms, count: r.count, color: REASON_COLOR[r.reason] })),
-    { key: "unreported", name: "Status not logged", ms: b.unreported.ms, count: b.unreported.count, color: UNREPORTED_COLOR },
-  ];
-  return rows
-    .filter((r) => r.ms > 0)
-    .map((r) => ({ ...r, pct: Math.round((r.ms / b.totalMs) * 100) }))
-    .sort((a, b) => b.ms - a.ms);
+function summarizeDowntime(b: DowntimeBreakdown | null | undefined): DowntimeSummary {
+  const empty = { totalMs: 0, stops: 0, long: { ms: 0, count: 0 }, micro: { ms: 0, count: 0 } };
+  if (!b || !Array.isArray(b.reasons)) return empty;
+  const micro = b.reasons.find((r) => r.reason === "micro_stop") ?? { ms: 0, count: 0 };
+  // stops of 5 min or more: the old "unreported" bucket plus any reason logged in the past
+  const long = b.reasons
+    .filter((r) => r.reason !== "micro_stop")
+    .reduce((acc, r) => ({ ms: acc.ms + r.ms, count: acc.count + r.count }), { ms: b.unreported?.ms ?? 0, count: b.unreported?.count ?? 0 });
+  return { totalMs: b.totalMs, stops: long.count + micro.count, long, micro: { ms: micro.ms, count: micro.count } };
 }
 
 const ENERGY_RATE = 0.15; // €/kWh
@@ -235,9 +198,10 @@ export default function OverviewPage() {
   const [period, setPeriod] = useState<Period>(PERIODS[0]);
   const [selectedMachine, setSelectedMachine] = useState<string>("all");
   const [costPeriod, setCostPeriod] = useState<CostPeriod>(COST_PERIODS[1]);
-  const [dtFilter, setDtFilter] = useState("");
-  const [dtBreakdown, setDtBreakdown] = useState<DowntimeBreakdown | null>(null);
+  const [statusEvents, setStatusEvents] = useState<Record<string, MachineStatusEvent[]>>({});
+  const [dtByMachine, setDtByMachine] = useState<Record<string, DowntimeSummary>>({});
   const [dtStatus, setDtStatus] = useState<"loading" | "ok" | "error">("loading");
+  const [statusLoad, setStatusLoad] = useState<"loading" | "ok" | "error">("loading");
   const { reports } = useNotifications();
   const { liveKw } = useWebSocket();
 
@@ -278,24 +242,41 @@ export default function OverviewPage() {
     });
   }, [machines]);
 
-  // Real downtime split by reason (reported via "Report downtime")
+  // Logged machine statuses of every machine for the selected period (time breakdown chart)
   useEffect(() => {
+    if (machines.length === 0) return;
+    let cancelled = false;
+    setStatusLoad("loading");
+    Promise.allSettled(
+      machines.map((m) => fetchMachineStatusEvents(m._id, period.hours).then((list) => [m._id, list] as const)),
+    ).then((results) => {
+      if (cancelled) return;
+      const byMachine: Record<string, MachineStatusEvent[]> = {};
+      for (const r of results) {
+        if (r.status === "fulfilled") byMachine[r.value[0]] = Array.isArray(r.value[1]) ? r.value[1] : [];
+      }
+      setStatusEvents(byMachine);
+      setStatusLoad(results.every((r) => r.status === "rejected") ? "error" : "ok");
+    });
+    return () => { cancelled = true; };
+  }, [machines, period.hours]);
+
+  // Downtime from the current, per machine, for the selected period
+  useEffect(() => {
+    if (machines.length === 0) return;
     let cancelled = false;
     setDtStatus("loading");
-    fetchDowntimeBreakdown(toPeriod(period.hours), selectedMachine === "all" ? undefined : selectedMachine)
-      .then((b) => {
-        if (cancelled) return;
-        setDtBreakdown(b && Array.isArray(b.reasons) ? b : null);
-        setDtStatus("ok");
-      })
-      .catch(() => { if (!cancelled) setDtStatus("error"); });
+    Promise.allSettled(
+      machines.map((m) => fetchDowntimeBreakdown(toPeriod(period.hours), m._id).then((b) => [m._id, summarizeDowntime(b)] as const)),
+    ).then((results) => {
+      if (cancelled) return;
+      const byMachine: Record<string, DowntimeSummary> = {};
+      for (const r of results) if (r.status === "fulfilled") byMachine[r.value[0]] = r.value[1];
+      setDtByMachine(byMachine);
+      setDtStatus(results.every((r) => r.status === "rejected") ? "error" : "ok");
+    });
     return () => { cancelled = true; };
-  }, [period.hours, selectedMachine]);
-
-  const downtimeCauses = toDowntimeCauses(dtBreakdown);
-  const selectedMachineName = selectedMachine === "all"
-    ? "all machines"
-    : machines.find((m) => m._id === selectedMachine)?.name ?? "selected machine";
+  }, [machines, period.hours]);
 
   const activeReports = reports.filter((r) => r.status !== "fixed");
 
@@ -317,13 +298,17 @@ export default function OverviewPage() {
       ? machines
       : machines.filter((m) => m._id === selectedMachine);
 
-  const chartData = STATUS_BARS.map(({ key, label, color }) => {
-    const total = sourceMachines.reduce(
-      (sum, m) => sum + computeHours(m._id, period.hours, machineMetrics[m._id])[key],
-      0,
-    );
-    return { name: label, value: +total.toFixed(1), color };
-  });
+  // time in each logged status, summed over the selected machines
+  const chartData = statusTimeTotals(
+    sourceMachines.map((m) => statusEvents[m._id] ?? []),
+    Date.now(),
+  ).map(({ status, ms, count }) => ({
+    name: machineStatusLabel({ status, comment: null }),
+    value: +(ms / 3_600_000).toFixed(1),
+    count,
+    color: machineStatusColor(status),
+  }));
+  const loggedCount = chartData.reduce((n, d) => n + d.count, 0);
 
   // Power & cost KPIs — fall back to simulated values when WebSocket is silent
   const wsKwTotal = machines.reduce((sum: number, m: Machine) => sum + (liveKw[m._id] || 0), 0);
@@ -349,8 +334,8 @@ export default function OverviewPage() {
 
   const exportTimeBreakdown = () => {
     downloadCsv("time_breakdown.csv", [
-      ["Category", "Hours"],
-      ...chartData.map((d) => [d.name, d.value]),
+      ["Status", "Hours", "Times logged"],
+      ...chartData.map((d) => [d.name, d.value, d.count]),
     ]);
   };
 
@@ -361,29 +346,61 @@ export default function OverviewPage() {
     ]);
   };
 
-  const exportDowntimeCauses = () => {
-    downloadCsv("downtime_causes.csv", [
-      ["Cause", "Minutes", "Events", "Percent"],
-      ...downtimeCauses.map((d) => [d.name, Math.round(d.ms / 60000), d.count, d.pct]),
+  // downtime for the machine(s) picked in the time breakdown
+  const dtSource = sourceMachines.map((m) => ({ machine: m, dt: dtByMachine[m._id] })).filter((x) => x.dt);
+  const dtTotal = dtSource.reduce<DowntimeSummary>(
+    (acc, { dt }) => ({
+      totalMs: acc.totalMs + dt.totalMs,
+      stops: acc.stops + dt.stops,
+      long: { ms: acc.long.ms + dt.long.ms, count: acc.long.count + dt.long.count },
+      micro: { ms: acc.micro.ms + dt.micro.ms, count: acc.micro.count + dt.micro.count },
+    }),
+    { totalMs: 0, stops: 0, long: { ms: 0, count: 0 }, micro: { ms: 0, count: 0 } },
+  );
+  const dtPct = (ms: number) => (dtTotal.totalMs > 0 ? Math.round((ms / dtTotal.totalMs) * 100) : 0);
+  const dtRows = [
+    { key: "long", name: "Stops ≥ 5 min", color: "#f97316", ...dtTotal.long },
+    { key: "micro", name: "Micro stops", color: "#eab308", ...dtTotal.micro },
+  ];
+  const dtMachines = dtSource
+    .filter(({ dt }) => dt.totalMs > 0)
+    .sort((a, b) => b.dt.totalMs - a.dt.totalMs);
+  const dtMachineMax = Math.max(1, ...dtMachines.map(({ dt }) => dt.totalMs));
+  const selectedMachineName = selectedMachine === "all"
+    ? "all machines"
+    : machines.find((m) => m._id === selectedMachine)?.name ?? "selected machine";
+
+  const exportDowntime = () => {
+    downloadCsv("downtime.csv", [
+      ["Machine", "Downtime (min)", "Stops", "Stops >= 5 min", "Micro stops"],
+      ...dtSource.map(({ machine, dt }) => [machine.name, Math.round(dt.totalMs / 60000), dt.stops, dt.long.count, dt.micro.count]),
     ]);
   };
 
+  const downtimeInsights: Insight[] = [];
+  if (dtTotal.totalMs > 0) {
+    if (dtTotal.micro.count >= 20)
+      downtimeInsights.push({ text: `${dtTotal.micro.count} micro stops under 5 min add up to ${formatDuration(dtTotal.micro.ms)} — frequent short stops are worth a look`, type: "warning" });
+    if (dtMachines.length >= 2 && dtMachines[0].dt.totalMs / dtTotal.totalMs > 0.5)
+      downtimeInsights.push({ text: `${dtMachines[0].machine.name} accounts for ${dtPct(dtMachines[0].dt.totalMs)}% of the downtime`, type: "info" });
+  }
+
   // ── Insights computation ──────────────────────────────────────────────────
-  const totalHours = Math.max(1, sourceMachines.length * period.hours);
-  const cuttingH   = chartData.find((d) => d.name === "Cutting")?.value      ?? 0;
-  const idleH      = chartData.find((d) => d.name === "Idle")?.value          ?? 0;
-  const unplannedH = chartData.find((d) => d.name === "Unplanned DT")?.value  ?? 0;
-  const plannedH   = chartData.find((d) => d.name === "Planned DT")?.value    ?? 0;
-  const cPct = (cuttingH   / totalHours) * 100;
-  const iPct = (idleH      / totalHours) * 100;
-  const uPct = (unplannedH / totalHours) * 100;
+  // shares of the logged time
+  const loggedH = chartData.reduce((h, d) => h + d.value, 0);
+  const pctOf = (name: string) => (loggedH > 0 ? ((chartData.find((d) => d.name === name)?.value ?? 0) / loggedH) * 100 : 0);
+  const cPct = pctOf("Cutting");
+  const iPct = pctOf("Idle");
+  const wPct = pctOf("Waiting for blocks");
+  const mPct = pctOf("Maintenance");
 
   const timeInsights: Insight[] = [];
-  if (cPct > 55) timeInsights.push({ text: `Machines are actively cutting ${cPct.toFixed(0)}% of the period — excellent throughput`, type: "good" });
-  if (iPct > 25) timeInsights.push({ text: `Idle time is ${iPct.toFixed(0)}% of the period — consider optimizing shift scheduling`, type: "warning" });
-  if (uPct > 15) timeInsights.push({ text: `Unplanned downtime at ${uPct.toFixed(0)}% — preventive maintenance may reduce this`, type: "warning" });
-  if (unplannedH > plannedH * 2 && plannedH > 0) timeInsights.push({ text: `Unplanned downtime is more than twice the planned rate`, type: "warning" });
-  if (uPct < 5 && cPct > 45) timeInsights.push({ text: `Low unplanned downtime this period — operations are well under control`, type: "good" });
+  if (loggedH > 0) {
+    if (cPct > 55) timeInsights.push({ text: `Cutting ${cPct.toFixed(0)}% of the logged time — excellent throughput`, type: "good" });
+    if (wPct > 15) timeInsights.push({ text: `Waiting for blocks ${wPct.toFixed(0)}% of the logged time — check the material supply`, type: "warning" });
+    if (iPct > 25) timeInsights.push({ text: `Idle ${iPct.toFixed(0)}% of the logged time — consider optimizing shift scheduling`, type: "warning" });
+    if (mPct > 10) timeInsights.push({ text: `Maintenance ${mPct.toFixed(0)}% of the logged time — preventive maintenance may reduce this`, type: "warning" });
+  }
 
   const leaderboardInsights: Insight[] = (() => {
     if (leaderboard.length === 0) return [];
@@ -406,27 +423,6 @@ export default function OverviewPage() {
     if (spread > 35 && leaderboard.length > 1)
       ins.push({ text: `${best.name} (${best.utilPct}%) vs ${worst.name} (${worst.utilPct}%) — large utilization gap, consider rebalancing`, type: "info" });
 
-    return ins;
-  })();
-
-  const downtimeInsights: Insight[] = (() => {
-    const ins: Insight[] = [];
-    const unreported = downtimeCauses.find((c) => c.key === "unreported");
-    const sorted = downtimeCauses.filter((c) => c.key !== "unreported");
-    if (unreported && unreported.pct > 15)
-      ins.push({ text: `${unreported.pct}% of downtime (${unreported.count} stop${unreported.count !== 1 ? "s" : ""}) has no machine status yet — use "Log machine status" on the machine cards`, type: "warning" });
-    if (sorted.length === 0) return ins;
-    const top = sorted[0];
-    if (top.pct > 35)
-      ins.push({ text: `"${top.name}" is the dominant downtime cause at ${top.pct}% — addressing it would have the highest impact`, type: "warning" });
-    const other = sorted.find((c) => c.key === "other");
-    if (other && other.pct > 15)
-      ins.push({ text: `${other.pct}% of downtime is classified as "Other" — log specific reasons to improve tracking`, type: "info" });
-    if (sorted.length >= 2) {
-      const topTwo = sorted[0].pct + sorted[1].pct;
-      if (topTwo > 60)
-        ins.push({ text: `"${sorted[0].name}" and "${sorted[1].name}" together account for ${topTwo}% of downtime`, type: "info" });
-    }
     return ins;
   })();
 
@@ -527,10 +523,23 @@ export default function OverviewPage() {
               </div>
             </div>
             <div className="rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-4">
+              <div className="relative">
+              {loggedCount === 0 && (
+                <p className="absolute inset-0 z-10 flex items-center justify-center text-sm text-gray-400 dark:text-zinc-500 pointer-events-none">
+                  {statusLoad === "loading" ? "Loading statuses…" : statusLoad === "error" ? "Could not load the logged statuses." : "No statuses logged in this period."}
+                </p>
+              )}
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={chartData} barCategoryGap="30%">
+                <BarChart data={chartData} barCategoryGap="25%">
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
+                  <XAxis
+                    dataKey="name"
+                    interval={0}
+                    tick={{ fontSize: 11, fill: "#9ca3af" }}
+                    tickFormatter={(name: string) => SHORT_STATUS_LABEL[name] ?? name}
+                    axisLine={false}
+                    tickLine={false}
+                  />
                   <YAxis
                     tick={{ fontSize: 11, fill: "#9ca3af" }}
                     axisLine={false}
@@ -539,7 +548,7 @@ export default function OverviewPage() {
                     width={40}
                   />
                   <Tooltip
-                    formatter={(value: number) => [`${value} h`, "Hours"]}
+                    formatter={(value: number, _name, item) => [`${value} h · logged ${item.payload.count}×`, "Time"]}
                     contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
                     cursor={{ fill: "#f9fafb" }}
                   />
@@ -550,6 +559,10 @@ export default function OverviewPage() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              </div>
+              <p className="mt-1 text-[11px] text-gray-400 dark:text-zinc-500">
+                From the logged machine statuses: each status lasts until the next one logged on that machine.
+              </p>
             </div>
             <InsightBar insights={timeInsights} />
           </section>
@@ -604,50 +617,61 @@ export default function OverviewPage() {
         {/* ── Right column ── */}
         <div className="flex flex-col gap-6">
 
-          {/* Downtime causes — bar chart */}
+          {/* Downtime detected from the current (stops below the downtime threshold) */}
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <SectionHeading>Top downtime causes — {period.label} · {selectedMachineName}</SectionHeading>
-              <ExportBtn onClick={exportDowntimeCauses} />
+              <SectionHeading>Downtime — {period.label} · {selectedMachineName}</SectionHeading>
+              <ExportBtn onClick={exportDowntime} />
             </div>
-            <input
-              type="text"
-              value={dtFilter}
-              onChange={(e) => setDtFilter(e.target.value)}
-              placeholder="Filter causes…"
-              className="text-sm rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-gray-800 dark:text-zinc-200 placeholder:text-gray-400 dark:placeholder:text-zinc-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            />
             <div className="rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm p-5">
-              <div className="flex flex-col gap-3">
-                {dtStatus === "loading" && downtimeCauses.length === 0 && (
-                  <p className="text-sm text-gray-400 dark:text-zinc-500 animate-pulse">Loading downtime…</p>
-                )}
-                {dtStatus === "error" && (
-                  <p className="text-sm text-red-500">Could not load downtime data.</p>
-                )}
-                {dtStatus === "ok" && downtimeCauses.length === 0 && (
-                  <p className="text-sm text-gray-400 dark:text-zinc-500">No downtime in this period.</p>
-                )}
-                {downtimeCauses.filter((c) => c.name.toLowerCase().includes(dtFilter.toLowerCase())).map(({ key, name, ms, count, pct, color }) => {
-                  return (
-                    <div key={key} className="flex items-center gap-3" title={`${count} event${count !== 1 ? "s" : ""}`}>
-                      <span className="w-28 text-sm text-gray-600 dark:text-zinc-400 shrink-0">{name}</span>
-                      <div className="flex-1 h-4 rounded-full bg-gray-100 dark:bg-zinc-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${pct}%`, backgroundColor: color }}
-                        />
+              {dtStatus === "loading" && dtTotal.stops === 0 ? (
+                <p className="text-sm text-gray-400 dark:text-zinc-500 animate-pulse">Loading downtime…</p>
+              ) : dtStatus === "error" ? (
+                <p className="text-sm text-red-500">Could not load downtime data.</p>
+              ) : dtTotal.totalMs === 0 ? (
+                <p className="text-sm text-gray-400 dark:text-zinc-500">No downtime in this period.</p>
+              ) : (
+                <>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-2xl font-extrabold tabular-nums text-gray-900 dark:text-zinc-50">{formatDuration(dtTotal.totalMs)}</span>
+                    <span className="text-sm text-gray-500 dark:text-zinc-400">down · {dtTotal.stops} stop{dtTotal.stops !== 1 ? "s" : ""}</span>
+                  </div>
+                  <div className="mt-4 flex flex-col gap-3">
+                    {dtRows.map(({ key, name, color, ms, count }) => (
+                      <div key={key} className="flex items-center gap-3">
+                        <span className="w-28 text-sm text-gray-600 dark:text-zinc-400 shrink-0">{name}</span>
+                        <div className="flex-1 h-4 rounded-full bg-gray-100 dark:bg-zinc-800 overflow-hidden">
+                          <div className="h-full rounded-full transition-all duration-500" style={{ width: `${dtPct(ms)}%`, backgroundColor: color }} />
+                        </div>
+                        <span className="text-sm font-semibold text-gray-800 dark:text-zinc-200 w-16 text-right shrink-0 tabular-nums">{formatDuration(ms)}</span>
+                        <span className="text-xs text-gray-400 dark:text-zinc-500 w-14 text-right shrink-0 tabular-nums">{count}×</span>
                       </div>
-                      <span className="text-sm font-semibold text-gray-800 dark:text-zinc-200 w-16 text-right shrink-0 tabular-nums">
-                        {formatDuration(ms)}
-                      </span>
-                      <span className="text-xs text-gray-400 dark:text-zinc-500 w-8 text-right shrink-0 tabular-nums">
-                        {pct}%
-                      </span>
+                    ))}
+                  </div>
+                  {selectedMachine === "all" && dtMachines.length > 0 && (
+                    <div className="mt-5 pt-4 border-t border-gray-100 dark:border-zinc-800">
+                      <p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 dark:text-zinc-500 mb-3">By machine</p>
+                      <div className="flex flex-col gap-2.5">
+                        {dtMachines.slice(0, 5).map(({ machine, dt }) => (
+                          <div key={machine._id} className="flex items-center gap-3">
+                            <Link to={`/app/machine?machineId=${machine._id}`} className="w-28 text-sm text-gray-700 dark:text-zinc-300 truncate shrink-0 hover:text-blue-600 dark:hover:text-blue-400">
+                              {machine.name}
+                            </Link>
+                            <div className="flex-1 h-2 rounded-full bg-gray-100 dark:bg-zinc-800 overflow-hidden">
+                              <div className="h-full rounded-full bg-gray-400 dark:bg-zinc-500" style={{ width: `${(dt.totalMs / dtMachineMax) * 100}%` }} />
+                            </div>
+                            <span className="text-sm font-semibold text-gray-800 dark:text-zinc-200 w-16 text-right shrink-0 tabular-nums">{formatDuration(dt.totalMs)}</span>
+                            <span className="text-xs text-gray-400 dark:text-zinc-500 w-14 text-right shrink-0 tabular-nums">{dt.stops} stops</span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+                  )}
+                  <p className="mt-4 text-[11px] text-gray-400 dark:text-zinc-500">
+                    Detected from the current: a stop is time below the machine's downtime threshold.
+                  </p>
+                </>
+              )}
             </div>
             <InsightBar insights={downtimeInsights} />
           </section>

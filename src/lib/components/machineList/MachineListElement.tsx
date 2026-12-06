@@ -2,20 +2,12 @@ import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Machine } from "./types";
 import { useNotifications } from "@/context/NotificationContext";
-import ReportDowntimeButton from "@/lib/components/machine/ReportDowntimeButton";
 
 type Props = Machine & {
-  onStart?: () => Promise<boolean>;
-  onStop?: () => Promise<boolean>;
   maintenanceSince?: number;
-  intervalActive?: boolean;
   utilizationPct?: number;
   realCycles?: number;
-  downtimeCount?: number;
-  onDowntimeReported?: () => void;
 };
-
-type LogState = "idle" | "loading" | "ok" | "error";
 
 const STATE_LABEL: Record<Machine["currentState"], string> = {
   "on":             "Running",
@@ -100,23 +92,13 @@ function StatBar({ label, pct, color }: { label: string; pct: number; color: str
 
 export default function MachineListElement({
   name, _id, liveKw, maxPowerConsumption, currentState,
-  onStart, onStop, maintenanceSince, intervalActive,
-  utilizationPct, realCycles, downtimeCount = 0, onDowntimeReported,
+  maintenanceSince, utilizationPct, realCycles,
 }: Props) {
   const runtimePct = utilizationPct != null ? Math.round(utilizationPct) : null;
   const idlePct    = utilizationPct != null ? Math.max(0, Math.round(100 - utilizationPct)) : null;
   const colors     = STATE_COLORS[currentState] ?? STATE_COLORS["idle"];
   const { reports } = useNotifications();
   const openTickets = reports.filter((r) => r.machineId === _id && r.status !== "fixed");
-
-  const [logState, setLogState] = useState<LogState>("idle");
-
-  const handleLog = async (fn: () => Promise<boolean>) => {
-    setLogState("loading");
-    const ok = await fn().catch(() => false);
-    setLogState(ok ? "ok" : "error");
-    setTimeout(() => setLogState("idle"), 2000);
-  };
 
   // Maintenance timer
   const [elapsed, setElapsed] = useState(0);
@@ -133,29 +115,6 @@ export default function MachineListElement({
     ? Math.min(100, (liveKw / maxPowerConsumption) * 100)
     : 0;
   const powerColor = powerPct >= 90 ? "#ef4444" : powerPct >= 70 ? "#f59e0b" : "#3b82f6";
-
-  const btn = (label: string, onClick: () => Promise<boolean>, cls: string) => {
-    const isLoading = logState === "loading";
-    const displayLabel = logState === "ok" ? "✓ Logged"
-      : logState === "error" ? "✗ Failed"
-      : isLoading ? "…"
-      : label;
-    const displayCls = logState === "ok"
-      ? "border-green-400 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20"
-      : logState === "error"
-      ? "border-red-400 text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20"
-      : cls;
-    return (
-      <button
-        type="button"
-        disabled={isLoading}
-        onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleLog(onClick); }}
-        className={`flex-1 text-[11px] font-semibold py-1.5 rounded-lg border transition-colors disabled:opacity-50 ${displayCls}`}
-      >
-        {displayLabel}
-      </button>
-    );
-  };
 
   return (
     <Link to={`/app/machine?machineId=${_id}`} className="block group">
@@ -218,7 +177,7 @@ export default function MachineListElement({
             <span className="text-gray-400 dark:text-zinc-500">
               Live <span className="font-semibold text-gray-800 dark:text-zinc-100">{liveKw > 0 ? `${liveKw.toFixed(1)} kW` : "—"}</span>
             </span>
-            {maxPowerConsumption && (
+            {!!maxPowerConsumption && (
               <span className="text-gray-400 dark:text-zinc-500">
                 Max <span className="font-semibold text-gray-800 dark:text-zinc-100">{maxPowerConsumption} kW</span>
               </span>
@@ -227,7 +186,7 @@ export default function MachineListElement({
         </div>
 
         {/* power consumption bar */}
-        {maxPowerConsumption && maxPowerConsumption > 0 && (
+        {!!maxPowerConsumption && maxPowerConsumption > 0 && (
           <div className="px-5 py-3 border-t border-gray-100 dark:border-zinc-800/60">
             <div className="flex items-center justify-between text-xs mb-1.5">
               <span className="font-medium text-gray-500 dark:text-zinc-400">Power consumption</span>
@@ -242,19 +201,6 @@ export default function MachineListElement({
           </div>
         )}
 
-        {/* work interval logging + downtime reporting */}
-        <div className="flex items-center gap-1.5 px-4 py-2.5 border-t border-gray-100 dark:border-zinc-800/60">
-          {currentState !== "in maintenance" && !intervalActive && onStart &&
-            btn("▶ Log start", onStart, "border-green-300 dark:border-green-700 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20")}
-          {currentState !== "in maintenance" && intervalActive && onStop &&
-            btn("■ Log stop", onStop, "border-red-300 dark:border-red-700 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20")}
-          <ReportDowntimeButton
-            machineId={_id}
-            machineName={name}
-            count={downtimeCount}
-            onReported={onDowntimeReported}
-          />
-        </div>
       </div>
     </Link>
   );

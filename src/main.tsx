@@ -27,6 +27,7 @@ import RegisterPage from "./pages/auth/register/RegisterPage";
 import ActiveMachineList from "./pages/(logged-in)/ActiveMachineList";
 import ContactPage from "./pages/(logged-in)/ContactPage";
 import BigScreenPage from "./pages/(logged-in)/BigScreenPage";
+import MachineBigScreenPage from "./pages/(logged-in)/MachineBigScreenPage";
 import TicketsPage from "./pages/(logged-in)/TicketsPage";
 import NotificationGroupsPage from "./pages/(logged-in)/NotificationGroupsPage";
 import { AuthProvider } from "./context/AuthContext";
@@ -160,6 +161,7 @@ const ROUTES = [
       { path: "/app/overview", element: <OverviewPage /> },
       { path: "/app/contact", element: <ContactPage /> },
       { path: "/app/bigscreen", element: <BigScreenPage /> },
+      { path: "/app/machine-bigscreen", element: <MachineBigScreenPage /> },
       { path: "/app/tickets", element: <TicketsPage /> },
       { path: "/app/machine", element: <MachinePage /> },
       { path: "/app/notification-groups", element: <NotificationGroupsPage /> },
