@@ -18,7 +18,8 @@ import {
 } from "recharts";
 import DowntimeLog from "@/lib/components/machine/DowntimeLog";
 import DowntimeReportModal from "@/lib/components/machine/DowntimeReportModal";
-import ReportDowntimeButton from "@/lib/components/machine/ReportDowntimeButton";
+import MachineStatusButtons from "@/lib/components/machine/MachineStatusButtons";
+import MachineStatusTable from "@/lib/components/machine/MachineStatusTable";
 import MachineSensors from "@/lib/components/machine/MachineSensors";
 import { getMachineUtilization } from "@/lib/utils/machineSimulation";
 import { downloadCsv } from "@/lib/utils/exportCsv";
@@ -30,11 +31,15 @@ import {
   toPeriod,
 } from "@/lib/api/metricsApi";
 import {
-  fetchDowntimeBreakdown, fetchReportableDowntime, fetchDowntimeTimeline,
-  downtimeColor, downtimeEnd, formatDuration,
+  fetchDowntimeBreakdown, fetchDowntimeTimeline,
+  downtimeEnd, formatDuration,
   DowntimeBreakdown, DowntimeRecord,
-  REASON_LABEL, REASON_COLOR, UNREPORTED_COLOR, statusLabel as downtimeStatusLabel,
+  REASON_LABEL, REASON_COLOR, UNREPORTED_COLOR,
 } from "@/lib/api/downtimeRecordsApi";
+import {
+  fetchMachineStatusEvents, machineStatusColor, machineStatusLabel,
+  MachineStatusEvent,
+} from "@/lib/api/machineStatusEventsApi";
 
 const ENERGY_RATE = 0.15; // €/kWh
 
@@ -315,7 +320,10 @@ export default function MachinePage() {
     records: DowntimeRecord[];
     initialRecordId?: string;
   } | null>(null);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [statusPeriod, setStatusPeriod] = useState<DtPeriod>(DT_PERIODS[0]);
+  const [statusEvents, setStatusEvents] = useState<MachineStatusEvent[]>([]);
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [statusError, setStatusError] = useState(false);
   const [shiftDowntimes, setShiftDowntimes] = useState<DowntimeRecord[]>([]);
   const [now, setNow] = useState(() => new Date());
   const { machineStates, liveKw } = useWebSocket();
@@ -421,15 +429,12 @@ export default function MachinePage() {
     });
   }, [machineId, dtPeriod.hours, dtRefreshKey]);
 
-  // ── downtime: pending count (header button) + current shift (production timeline)
+  // ── downtime in the current shift (production timeline)
   const loadDowntime = useCallback(() => {
     if (!machineId) return;
     const current = new Date();
     setNow(current);
     const shiftHours = (current.getTime() - getShiftStart(current).getTime()) / 3_600_000;
-    fetchReportableDowntime(machineId)
-      .then((list) => setPendingCount(Array.isArray(list) ? list.length : 0))
-      .catch(() => {});
     fetchDowntimeTimeline(machineId, Math.max(shiftHours, 0.1))
       .then((list) => setShiftDowntimes(Array.isArray(list) ? list : []))
       .catch(() => {});
@@ -443,6 +448,30 @@ export default function MachinePage() {
 
   const refreshDowntime = () => setDtRefreshKey((k) => k + 1);
 
+  // ── logged machine statuses: table period (always ≥ 24h, so it covers the shift marks too)
+  const loadStatusEvents = useCallback(() => {
+    if (!machineId) return;
+    fetchMachineStatusEvents(machineId, statusPeriod.hours)
+      .then((list) => {
+        setStatusEvents(Array.isArray(list) ? list : []);
+        setStatusError(false);
+      })
+      .catch(() => setStatusError(true))
+      .finally(() => setStatusLoading(false));
+  }, [machineId, statusPeriod.hours]);
+
+  useEffect(() => {
+    setStatusLoading(true);
+    loadStatusEvents();
+    const id = setInterval(loadStatusEvents, DOWNTIME_POLL_MS);
+    return () => clearInterval(id);
+  }, [loadStatusEvents]);
+
+  const handleStatusLogged = (event: MachineStatusEvent) => {
+    setNow(new Date());
+    setStatusEvents((prev) => [event, ...prev.filter((e) => e._id !== event._id)]);
+  };
+
   // clicked downtime + every unreported one from the same view, as tabs (oldest first)
   const openDowntimeReport = (record: DowntimeRecord, all: DowntimeRecord[]) => {
     const list = all.filter((r) => !r.reasonRecorded || r._id === record._id);
@@ -451,9 +480,13 @@ export default function MachinePage() {
 
   const shiftStart    = getShiftStart(now);
   const shiftSegments = buildShiftSegments(shiftDowntimes, shiftStart, now);
-  const shiftReasons  = [...new Set(
-    shiftDowntimes.filter((r) => r.reasonRecorded && r.reason).map((r) => r.reason!),
-  )];
+  const shiftSpanMs   = now.getTime() - shiftStart.getTime();
+  // status marks on the production timeline (current shift only)
+  const shiftMarks = statusEvents
+    .map((e) => ({ event: e, t: new Date(e.timestamp).getTime() }))
+    .filter(({ t }) => shiftSpanMs > 0 && t >= shiftStart.getTime())
+    .map(({ event, t }) => ({ event, pct: Math.min(100, ((t - shiftStart.getTime()) / shiftSpanMs) * 100) }));
+  const shiftMarkStatuses = [...new Set(shiftMarks.map((m) => m.event.status))];
 
   const cycleTimeS = metrics.cuttingHours != null && metrics.cycles != null && metrics.cycles > 0
     ? +((metrics.cuttingHours * 3600) / metrics.cycles).toFixed(1)
@@ -525,13 +558,6 @@ export default function MachinePage() {
             <span className="text-zinc-500 animate-pulse">Loading…</span>
           )}
         </h1>
-        <ReportDowntimeButton
-          machineId={machineId}
-          machineName={machine?.name ?? machineId}
-          count={pendingCount}
-          variant="header"
-          onReported={refreshDowntime}
-        />
         <button
           onClick={() => setTicketModal(true)}
           className="text-xs px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/30 transition-colors font-medium"
@@ -659,6 +685,8 @@ export default function MachinePage() {
           {/* production timeline — current shift, real downtime records */}
           <Card>
             <Label>Production Timeline</Label>
+            <MachineStatusButtons machineId={machineId} onLogged={handleStatusLogged} />
+            <div className="relative">
             <div className="flex h-7 rounded-lg overflow-hidden gap-px bg-gray-100 dark:bg-zinc-800">
               {shiftSegments.map((seg, i) =>
                 seg.kind === "running" ? (
@@ -670,28 +698,39 @@ export default function MachinePage() {
                 ) : (
                   <div
                     key={seg.record._id}
-                    style={{ flexBasis: `${seg.pct}%`, backgroundColor: downtimeColor(seg.record) }}
-                    title={`${seg.record.reasonRecorded && seg.record.reason ? downtimeStatusLabel(seg.record) : "Downtime — status not logged"} ${hhmm(seg.start)}–${seg.record.resolvedAt ? hhmm(seg.end) : "now"} (${formatDuration(seg.end.getTime() - seg.start.getTime())}) — click to ${seg.record.reasonRecorded ? "edit" : "log"} machine status`}
-                    onClick={() => openDowntimeReport(seg.record, shiftDowntimes)}
-                    className="min-w-[3px] cursor-pointer hover:brightness-110 transition-all"
+                    style={{ flexBasis: `${seg.pct}%`, backgroundColor: UNREPORTED_COLOR }}
+                    title={`Downtime ${hhmm(seg.start)}–${seg.record.resolvedAt ? hhmm(seg.end) : "now"} (${formatDuration(seg.end.getTime() - seg.start.getTime())})`}
+                    className="min-w-[3px]"
                   />
                 ),
               )}
             </div>
+            {/* logged machine statuses as marks */}
+            {shiftMarks.map(({ event, pct }) => (
+              <div
+                key={event._id}
+                title={`${machineStatusLabel(event)} — ${hhmm(new Date(event.timestamp))}`}
+                className="absolute -top-1 -bottom-1 w-1 -translate-x-1/2 rounded-full ring-2 ring-white dark:ring-zinc-900 cursor-default"
+                style={{ left: `${pct}%`, backgroundColor: machineStatusColor(event.status) }}
+              />
+            ))}
+            </div>
 
             {/* hint below bar */}
             <p className="text-[10px] text-gray-400 dark:text-zinc-600 mt-1.5">
-              {shiftDowntimes.length === 0
+              {shiftMarks.length === 0
+                ? "Tap a status above to mark it on the timeline."
+                : shiftDowntimes.length === 0
                 ? "No downtime this shift."
-                : "Downtime segments are clickable — log or edit the machine status."}
+                : "Coloured marks show logged machine statuses."}
             </p>
 
             <div className="flex items-center justify-between mt-2 gap-3">
               <div className="flex items-center gap-x-4 gap-y-1 flex-wrap">
                 {[
                   { label: "Running", color: "#22c55e" },
-                  { label: "Status not logged", color: UNREPORTED_COLOR },
-                  ...shiftReasons.map((r) => ({ label: REASON_LABEL[r], color: REASON_COLOR[r] })),
+                  { label: "Downtime", color: UNREPORTED_COLOR },
+                  ...shiftMarkStatuses.map((s) => ({ label: REASON_LABEL[s], color: machineStatusColor(s) })),
                 ].map(({ label, color }) => (
                   <span
                     key={label}
@@ -709,6 +748,18 @@ export default function MachinePage() {
                 {hhmm(shiftStart)} – now
               </span>
             </div>
+          </Card>
+
+          {/* logged machine statuses */}
+          <Card>
+            <MachineStatusTable
+              events={statusEvents}
+              periods={DT_PERIODS}
+              period={statusPeriod}
+              onPeriodChange={(p) => setStatusPeriod(p as DtPeriod)}
+              loading={statusLoading}
+              error={statusError}
+            />
           </Card>
 
           {/* top downtime causes */}
