@@ -73,7 +73,7 @@ function Sparkline({ points }: { points: LivePoint[] }) {
   const line = visible.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
   const area = `${line} L${x(visible[visible.length - 1].t).toFixed(1)},40 L${x(visible[0].t).toFixed(1)},40Z`;
   return (
-    <svg className="flex-1 w-full min-h-[80px]" viewBox="0 0 200 40" preserveAspectRatio="none">
+    <svg className="flex-1 w-full min-h-0" viewBox="0 0 200 40" preserveAspectRatio="none">
       <defs>
         <linearGradient id="bs-spark" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor="#3b82f6" stopOpacity=".35" />
@@ -241,14 +241,14 @@ export default function MachineBigScreenPage() {
   return (
     // light by default, follows the app's dark mode toggle.
     // Tablet portrait and below: one column (live → statuses → cycles/cost → timeline → log).
-    // lg and up: two columns; on screens at least 800px tall they fill the space below the 72px navbar without scrolling.
-    <div className="min-h-[calc(100vh-72px)] [@media(min-width:1024px)_and_(min-height:800px)]:h-[calc(100vh-72px)] bg-gray-50 dark:bg-[#0b0f17] text-gray-900 dark:text-[#e6e9ef] flex flex-col gap-4 lg:gap-5 p-4 md:p-6 [@media(min-width:1024px)_and_(min-height:800px)]:overflow-hidden">
+    // lg and up: two columns, panels sized to their content.
+    <div className="min-h-[calc(100vh-72px)] bg-gray-50 dark:bg-[#0b0f17] text-gray-900 dark:text-[#e6e9ef] flex flex-col gap-4 lg:gap-5 p-4 md:p-6">
       {/* top bar */}
       <div className="flex items-center gap-x-4 gap-y-2 flex-wrap">
-        <h1 className="text-[clamp(1.4rem,2.4vw,2.6rem)] font-extrabold tracking-tight">
+        <h1 className="text-[clamp(1.25rem,1.6vw,1.75rem)] font-bold tracking-tight">
           {machine?.name ?? <span className={`${muted} animate-pulse`}>Loading…</span>}
         </h1>
-        <span className={`inline-flex items-center gap-2 px-3.5 py-1 rounded-full border text-sm font-bold tracking-[0.08em] ${stateStyle.pill}`}>
+        <span className={`inline-flex items-center gap-2 px-3 py-0.5 rounded-full border text-xs font-bold tracking-[0.08em] ${stateStyle.pill}`}>
           <span className="w-2 h-2 rounded-full" style={{ backgroundColor: stateStyle.dot, boxShadow: `0 0 8px ${stateStyle.dot}` }} />
           {stateLabel}
         </span>
@@ -257,26 +257,26 @@ export default function MachineBigScreenPage() {
           ← Exit big screen
         </Link>
         <span className={`text-sm ${muted}`}>{now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</span>
-        <span className="text-[clamp(1.4rem,2.4vw,2.6rem)] font-bold tabular-nums">{hhmm(now)}</span>
+        <span className="text-[clamp(1.25rem,1.6vw,1.75rem)] font-semibold tabular-nums">{hhmm(now)}</span>
       </div>
       {error && <p className="text-red-500 dark:text-red-400 text-sm">{error}</p>}
 
-      <div className="grid grid-cols-1 gap-4 lg:gap-5 flex-1 min-h-0 lg:grid-cols-[1.6fr_1fr] lg:grid-rows-[1fr_auto_auto] lg:[grid-template-areas:'hero_buttons'_'kpis_log'_'timeline_log']">
+      <div className="grid grid-cols-1 gap-4 lg:gap-5 lg:grid-cols-[1.6fr_1fr] lg:grid-rows-[auto_auto_1fr] lg:[grid-template-areas:'hero_buttons'_'kpis_log'_'timeline_log']">
         {/* live current / power */}
         <Panel className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 sm:gap-8 lg:[grid-area:hero]">
           <div>
             <PanelLabel>{liveAmps != null ? "Live current" : "Live power"}</PanelLabel>
-            <div className="mt-3 font-extrabold leading-none tabular-nums tracking-[-0.04em] text-[clamp(3.5rem,8vw,10rem)]">
-              {shownValue > 0 ? shownValue.toFixed(1) : "—"}
-              <span className={`ml-2 text-[0.36em] font-semibold tracking-normal ${muted}`}>{liveAmps != null ? "A" : "kW"}</span>
+            <div className="mt-3 font-extrabold leading-none tabular-nums tracking-[-0.04em] text-[clamp(2.75rem,4.5vw,5.5rem)]">
+              {shownValue > 0 ? shownValue.toFixed(1) : <span className={muted}>0.0</span>}
+              <span className={`ml-1.5 text-[0.4em] font-semibold tracking-normal ${muted}`}>{liveAmps != null ? "A" : "kW"}</span>
             </div>
-            <div className={`mt-4 flex flex-wrap gap-x-6 gap-y-1 text-base ${muted}`}>
+            <div className={`mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm ${muted}`}>
               {liveAmps != null && <span>Power <b className={strong}>{livePower > 0 ? `${livePower.toFixed(1)} kW` : "—"}</b></span>}
               {machine?.maxPowerConsumption ? <span>Max <b className={strong}>{machine.maxPowerConsumption} kW</b></span> : null}
               {livePower > 0 && <span>Cost now <b className={strong}>€{(livePower * ENERGY_RATE).toFixed(2)}/h</b></span>}
             </div>
           </div>
-          <div className="flex flex-col min-h-[100px]">
+          <div className="flex flex-col h-32 lg:h-auto lg:min-h-[8rem]">
             <Sparkline points={history} />
             <div className={`mt-1 flex justify-between text-xs tabular-nums ${muted}`}>
               <span>−10 min</span><span>−5 min</span><span>now</span>
@@ -287,7 +287,7 @@ export default function MachineBigScreenPage() {
         {/* status buttons */}
         <Panel className="flex flex-col lg:[grid-area:buttons]">
           <PanelLabel>Log machine status</PanelLabel>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-2 auto-rows-fr gap-2.5 mt-3 flex-1">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-2 gap-2.5 mt-3">
             {MACHINE_STATUS_OPTIONS.map((s, i) => {
               const color = machineStatusColor(s);
               const current = latest?.status === s;
@@ -299,7 +299,7 @@ export default function MachineBigScreenPage() {
                   type="button"
                   disabled={saving !== null}
                   onClick={() => logStatus(s)}
-                  className={`flex items-center justify-between gap-3 min-h-[3.75rem] lg:min-h-[3.25rem] px-5 rounded-xl border text-[clamp(1rem,1.4vw,1.6rem)] font-semibold text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
+                  className={`flex items-center justify-between gap-3 h-12 px-4 rounded-xl border text-[15px] font-medium text-left transition-all active:scale-[0.98] disabled:opacity-60 ${
                     spanLast ? "col-span-2 md:col-span-1 lg:col-span-2" : ""
                   } ${
                     current
@@ -309,12 +309,12 @@ export default function MachineBigScreenPage() {
                   style={current ? { borderColor: color, backgroundColor: `${color}1f`, boxShadow: `inset 0 0 0 1px ${color}` } : undefined}
                 >
                   {saving === s ? "Logging…" : machineStatusLabel({ status: s, comment: null })}
-                  <span className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
                 </button>
               );
             })}
           </div>
-          <p className={`mt-3 text-base ${muted}`}>
+          <p className={`mt-3 text-sm ${muted}`}>
             {latest ? (
               <>Last: <b className={strong}>{machineStatusLabel(latest)}</b> · {timeAgo(latest.timestamp, now)}</>
             ) : (
@@ -328,22 +328,22 @@ export default function MachineBigScreenPage() {
           <Panel className="flex items-end justify-between gap-4">
             <div>
               <PanelLabel>Cycles · today</PanelLabel>
-              <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2.5rem,3.8vw,4.5rem)]">
+              <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2rem,2.6vw,3rem)]">
                 {cycles ?? "—"}
               </div>
             </div>
-            <div className={`text-right text-base leading-relaxed ${muted}`}>
+            <div className={`text-right text-sm leading-relaxed ${muted}`}>
               Cycle time <b className={strong}>{cycleTimeS != null ? `${cycleTimeS} s` : "—"}</b>
             </div>
           </Panel>
           <Panel className="flex items-end justify-between gap-4">
             <div>
               <PanelLabel>Energy cost · today</PanelLabel>
-              <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2.5rem,3.8vw,4.5rem)]">
+              <div className="mt-2 font-extrabold leading-none tabular-nums tracking-[-0.03em] text-[clamp(2rem,2.6vw,3rem)]">
                 {costToday != null ? `€${costToday.toFixed(2)}` : "—"}
               </div>
             </div>
-            <div className={`text-right text-base leading-relaxed ${muted}`}>
+            <div className={`text-right text-sm leading-relaxed ${muted}`}>
               <b className={strong}>{energyKwh != null ? energyKwh.toFixed(1) : "—"}</b> kWh
               <br />@ €{ENERGY_RATE}/kWh
             </div>
@@ -366,7 +366,7 @@ export default function MachineBigScreenPage() {
             <span className={`text-xs border border-gray-200 dark:border-[#2a3446] rounded-full px-3 py-0.5 ${muted}`}>Today · {todayEvents.length}</span>
           </div>
           <div className="mt-3 min-h-0 overflow-y-auto">
-            <table className="w-full text-[clamp(1rem,1.2vw,1.4rem)]">
+            <table className="w-full text-[15px]">
               <thead>
                 <tr className={`text-left text-xs uppercase tracking-[0.12em] border-b border-gray-200 dark:border-[#1f2837] ${muted}`}>
                   <th className="py-2 font-semibold">Status type</th>
@@ -375,17 +375,17 @@ export default function MachineBigScreenPage() {
               </thead>
               <tbody>
                 {todayEvents.length === 0 ? (
-                  <tr><td colSpan={2} className={`py-3 text-base ${muted}`}>Nothing logged yet today.</td></tr>
+                  <tr><td colSpan={2} className={`py-3 text-sm ${muted}`}>Nothing logged yet today.</td></tr>
                 ) : (
                   todayEvents.slice(0, LOG_ROWS).map((e, i) => (
                     <tr key={e._id} className={`border-b border-gray-100 dark:border-[#1a2130] ${i === 0 ? "font-semibold text-gray-900 dark:text-white" : "text-gray-700 dark:text-[#e6e9ef]"}`}>
-                      <td className="py-2.5">
+                      <td className="py-2">
                         <span className="flex items-center gap-3">
-                          <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(e.status) }} />
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: machineStatusColor(e.status) }} />
                           {machineStatusLabel(e)}
                         </span>
                       </td>
-                      <td className="py-2.5 text-right tabular-nums">{hhmmss(new Date(e.timestamp))}</td>
+                      <td className="py-2 text-right tabular-nums">{hhmmss(new Date(e.timestamp))}</td>
                     </tr>
                   ))
                 )}
